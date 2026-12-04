@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -69,7 +71,15 @@ class UiFlowTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Dismiss").fetchSemanticsNodes().isEmpty() }
     }
 
-    private fun hideKeyboard() { runCatching { Espresso.closeSoftKeyboard() }; settle(300) }
+    private fun hideKeyboard() { runCatching { Espresso.closeSoftKeyboard() }; settle(500) }
+
+    /** Presses a button through its click action: immune to the layout moving while the keyboard closes. */
+    private fun press(t: String) {
+        runCatching { tag(t).performScrollTo() }
+        settle(200)
+        tag(t).performSemanticsAction(SemanticsActions.OnClick)
+        settle(200)
+    }
     private fun settle(ms: Long = 600) { rule.waitForIdle(); Thread.sleep(ms); rule.waitForIdle() }
 
     private fun shot(name: String) {
@@ -141,20 +151,20 @@ class UiFlowTest {
         tag("tab-settings").performClick(); settle()
         shot("02-settings-empty")
         type("gemini-key", "test-gemini-key")
-        tag("save-key").performClick()
+        press("save-key")
         // the key is checked for real against (fake) Gemini; the Sheet is not set up yet
         waitText("Works (gemini-3.8-flash)")
         waitText("Not connected")
         type("endpoint", "$HOST/exec")
         type("token", "test-token-0123456789abcdef")
-        tag("check-all").performScrollTo(); tag("check-all").performClick()
+        press("check-all")
         waitText("Connected to 'Micro Foods' (script version 2)")
         tag("checks").performScrollTo()
         shot("03-settings-checked")
 
         type("katori", "160")
         type("piece-chapati", "40")
-        tag("save-settings").performScrollTo(); tag("save-settings").performClick()
+        press("save-settings")
         waitText("Saved.")
         dismissMessage()
         tag("test-mode").performScrollTo(); tag("test-mode").performClick()
@@ -368,7 +378,7 @@ class UiFlowTest {
         // a Sheet link that cannot be reached: the meal is kept and waits
         tag("tab-settings").performClick(); settle()
         type("endpoint", "http://10.0.2.2:9/exec")
-        tag("save-settings").performScrollTo(); tag("save-settings").performClick()
+        press("save-settings")
         tag("tab-diary").performClick(); settle()
         tag("log-meal").performClick(); settle()
         tag("slot-Dinner").performClick()
@@ -385,7 +395,7 @@ class UiFlowTest {
         // back online: one tap sends it
         tag("tab-settings").performClick(); settle()
         type("endpoint", "$HOST/exec")
-        tag("save-settings").performScrollTo(); tag("save-settings").performClick()
+        press("save-settings")
         tag("tab-diary").performClick(); settle()
         // the failed send may still be running (the bad link can take ~40 s to give up): the tap queues a fresh one
         tag("sync-now").performClick()

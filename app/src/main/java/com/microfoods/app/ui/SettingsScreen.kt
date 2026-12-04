@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +93,9 @@ fun SettingsScreen(vm: AppVm, data: AppData) {
             dayEndHour = dayEnd.toIntOrNull()?.coerceIn(0, 8) ?: s.portions.dayEndHour,
         ),
     )
+
+    // whatever you typed is kept when you leave the screen, Save tapped or not
+    DisposableEffect(Unit) { onDispose { vm.saveSettings(current()) } }
 
     Scaffold(
         containerColor = Paper,
