@@ -1,0 +1,32 @@
+name: Live check (your Sheet script)
+
+# Run by hand from the Actions tab: calls your deployed script exactly like the app does.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Web app URL (ends in /exec)
+        required: true
+      token:
+        description: Token from firstTimeSetup
+        required: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hide the link and token in logs
+        run: |
+          echo "::add-mask::${{ github.event.inputs.token }}"
+          echo "::add-mask::${{ github.event.inputs.url }}"
+      - name: Two real food photos (Wikimedia Commons)
+        run: |
+          curl -sSL -A "MicroFoods-check/1.0" -o thali.jpg "https://commons.wikimedia.org/wiki/Special:FilePath/Vegetarian_Thali.jpg?width=1024" || true
+          curl -sSL -A "MicroFoods-check/1.0" -o varan.jpg "https://commons.wikimedia.org/wiki/Special:FilePath/Varan_Bhat.jpg?width=1024" || true
+          ls -la *.jpg; file *.jpg || true
+      - name: Call the script like the app does
+        env:
+          URL: ${{ github.event.inputs.url }}
+          TOKEN: ${{ github.event.inputs.token }}
+        run: python3 tools/live_check.py "$URL" "$TOKEN" thali.jpg varan.jpg
