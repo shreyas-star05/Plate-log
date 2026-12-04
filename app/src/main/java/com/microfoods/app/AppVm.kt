@@ -323,23 +323,41 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         syncNow(quiet = true)
     }
 
+    private var again = false
+    private var againLoud = false
+
+    /**
+     * Sends what is waiting. Tapped while a send is already running (say a slow one, before you fixed the link),
+     * it runs again right after, with the settings as they are then, and tells you how that went.
+     */
     fun syncNow(quiet: Boolean = false) {
-        if (syncing) return
         if (!Backend.ready(settings)) {
             if (!quiet) message = "Connect your Google Sheet in Settings to keep a copy there. Everything is saved on the phone."
             return
         }
+        if (syncing) {
+            again = true
+            if (!quiet) { againLoud = true; message = "Sending..." }
+            return
+        }
         syncing = true
         viewModelScope.launch {
-            val r = Sync.run(BuildConfig.VERSION_NAME)
+            var loud = !quiet
+            while (true) {
+                val r = Sync.run(BuildConfig.VERSION_NAME)
+                val o = r.getOrNull()
+                if (o?.oldScript == true) scriptVersion = 1
+                if (loud) message = r.fold(
+                    { if (it.oldScript) "Meals sent. Edits and deletes will reach the Sheet after you update its script (Settings)." else "Everything is in the Sheet." },
+                    { "Not sent yet: ${it.message}" },
+                )
+                if (r.isFailure) SyncWorker.enqueue(ctx)
+                if (!again) break
+                again = false
+                loud = againLoud
+                againLoud = false
+            }
             syncing = false
-            val o = r.getOrNull()
-            if (o?.oldScript == true) scriptVersion = 1
-            if (!quiet) message = r.fold(
-                { if (it.oldScript) "Meals sent. Edits and deletes will reach the Sheet after you update its script (Settings)." else "Everything is in the Sheet." },
-                { "Not sent yet: ${it.message}" },
-            )
-            if (r.isFailure) SyncWorker.enqueue(ctx)
         }
     }
 

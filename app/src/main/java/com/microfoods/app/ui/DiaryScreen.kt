@@ -157,7 +157,7 @@ fun DiaryScreen(vm: AppVm, data: AppData) {
                         },
                         Modifier.weight(1f), color = Quiet, style = MaterialTheme.typography.bodyMedium,
                     )
-                    TextButton(onClick = { vm.syncNow() }, enabled = !vm.syncing, modifier = Modifier.testTag("sync-now")) { Text(if (vm.syncing) "Sending..." else "Send now") }
+                    TextButton(onClick = { vm.syncNow() }, modifier = Modifier.testTag("sync-now")) { Text(if (vm.syncing) "Sending..." else "Send now") }
                 }
             }
             if (meals.isEmpty()) item {

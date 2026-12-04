@@ -58,7 +58,7 @@ object KeyVault {
 private fun httpPost(url: String, body: String, headers: Map<String, String>, readTimeoutMs: Int): Pair<Int, String> {
     val c = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"; doOutput = true; instanceFollowRedirects = false
-        connectTimeout = 20_000; readTimeout = readTimeoutMs
+        connectTimeout = 15_000; readTimeout = readTimeoutMs
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
         headers.forEach { (k, v) -> setRequestProperty(k, v) }
     }
@@ -75,7 +75,7 @@ private fun httpPost(url: String, body: String, headers: Map<String, String>, re
 
 private fun httpGet(url: String, readTimeoutMs: Int): Pair<Int, String> {
     val c = (URL(url).openConnection() as HttpURLConnection).apply {
-        instanceFollowRedirects = false; connectTimeout = 20_000; readTimeout = readTimeoutMs
+        instanceFollowRedirects = false; connectTimeout = 15_000; readTimeout = readTimeoutMs
     }
     try {
         val code = c.responseCode
@@ -157,6 +157,8 @@ class Backend(private val s: Settings) {
             try {
                 return call()
             } catch (e: SocketTimeoutException) {
+                // could not even connect: trying again will not help
+                if (e.message?.contains("connect", ignoreCase = true) == true) throw IOException("No internet connection, or Google could not be reached.", e)
                 last = e
             } catch (e: IOException) {
                 throw IOException("No internet connection, or Google could not be reached.", e)

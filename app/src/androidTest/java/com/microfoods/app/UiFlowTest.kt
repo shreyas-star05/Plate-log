@@ -387,8 +387,9 @@ class UiFlowTest {
         type("endpoint", "$HOST/exec")
         tag("save-settings").performScrollTo(); tag("save-settings").performClick()
         tag("tab-diary").performClick(); settle()
+        // the failed send may still be running (the bad link can take ~40 s to give up): the tap queues a fresh one
         tag("sync-now").performClick()
-        waitText("Everything is in the Sheet.")
+        waitText("Everything is in the Sheet.", 90_000)
         waitSent()
         assertTrue(active(sheetLog()).any { it.getString("slot") == "Dinner" && it.getDouble("kcal") == 500.0 })
     }

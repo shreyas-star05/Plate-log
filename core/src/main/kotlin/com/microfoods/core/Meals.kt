@@ -40,6 +40,8 @@ data class DraftItem(
     val estimate: Nutrients? = null,
     /** Quick add: the totals you typed. */
     val fixed: Nutrients? = null,
+    /** Grams this line had when it was saved; used only if its food is no longer in the list. */
+    val fallbackGrams: Double? = null,
 ) {
     fun kind(db: FoodDb): String = when {
         fixed != null -> KIND_QUICK
@@ -61,7 +63,7 @@ data class DraftItem(
         manualGrams?.let { return it }
         val u = Units.normalize(unit)
         val food = db.byId(foodId)
-        if (food == null) return if (u == "g" || u == "ml") qty else scaledAiGrams()
+        if (food == null) return if (u == "g" || u == "ml") qty else scaledAiGrams() ?: fallbackGrams
         return Units.grams(food, qty, u, p) ?: scaledAiGrams()
     }
 
@@ -99,6 +101,7 @@ data class DraftItem(
     fun toMap(): Map<String, Any?> = linkedMapOf(
         "key" to key, "food_id" to foodId, "seen_as" to seenAs, "qty" to qty, "unit" to unit, "confidence" to confidence,
         "addon_for" to addonFor, "manual_grams" to manualGrams, "estimate" to estimate?.toList(), "fixed" to fixed?.toList(),
+        "fallback_grams" to fallbackGrams,
     )
 
     companion object {
@@ -111,7 +114,7 @@ data class DraftItem(
             key = m.str("key") ?: UUID.randomUUID().toString(), foodId = m.str("food_id"), seenAs = m.str("seen_as") ?: "",
             qty = m.dbl("qty") ?: 1.0, unit = m.str("unit") ?: "g", confidence = m.dbl("confidence") ?: 1.0,
             addonFor = m.str("addon_for"), manualGrams = m.dbl("manual_grams"),
-            estimate = nutrientsOf(m.list("estimate")), fixed = nutrientsOf(m.list("fixed")),
+            estimate = nutrientsOf(m.list("estimate")), fixed = nutrientsOf(m.list("fixed")), fallbackGrams = m.dbl("fallback_grams"),
         )
 
         /** Quick add: totals you typed, e.g. a restaurant meal. */
@@ -177,8 +180,10 @@ data class LoggedItem(
             aiGrams = if (keepAi) aiGrams else null, aiGramsNoHint = if (keepAi) aiGramsNoHint else null,
             manualGrams = if (gramsSource == "typed" && k == DraftItem.KIND_FOOD) grams else null,
             weighedG = if (keepAi) weighedG else null,
-            estimate = if (k == DraftItem.KIND_ESTIMATE) per100 else null,
+            // a list food keeps its values as a fallback, so a meal still adds up if that food was removed later
+            estimate = if (k == DraftItem.KIND_ESTIMATE || k == DraftItem.KIND_FOOD) per100 else null,
             fixed = if (k == DraftItem.KIND_QUICK) n else null,
+            fallbackGrams = if (k == DraftItem.KIND_FOOD) grams else null,
         )
     }
 

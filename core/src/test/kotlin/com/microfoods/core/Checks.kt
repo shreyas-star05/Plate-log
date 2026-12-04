@@ -308,6 +308,15 @@ object Checks {
             yes(again.items.map { it.rowId }.intersect(meal.items.map { it.rowId }.toSet()).isEmpty(), "new row ids")
             eq(back.items[4].unit, "g", "an estimate logs again by grams")
         }
+        check("a meal whose food was removed from the list still adds up when edited") {
+            val whey = Food.fromLabel("my_whey", "Whey", Nutrients(378.0, 75.8, 6.0, 6.0, 0.0), scoopG = 33.0)
+            val local = FoodDb(db.version, 150.0, db.foods + whey)
+            val meal = Meal.confirm(listOf(DraftItem(foodId = "my_whey", seenAs = "Whey", qty = 1.0, unit = "scoop")), local, p0, 0L, "Snacks", "", null, null, "", false, 0)
+            near(meal.total.kcal, 124.74, 0.01)
+            local.remove("my_whey")
+            val again = Meal.confirm(meal.items.map { it.toDraft(keepAi = true) }, local, p0, 0L, "Snacks", "", null, null, "", false, 0)
+            near(again.total.kcal, 124.74, 0.01)
+        }
 
         // ---------- accuracy ----------
         fun item(food: String, grams: Double, weighed: Double, ai: Double?, noHint: Double? = null, aiFood: String? = food): LoggedItem {
