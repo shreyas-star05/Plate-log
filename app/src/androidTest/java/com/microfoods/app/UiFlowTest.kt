@@ -82,13 +82,13 @@ class UiFlowTest {
 
     private fun tag(t: String) = rule.onNodeWithTag(t)
     private fun has(t: String) = rule.onAllNodesWithTag(t).fetchSemanticsNodes().isNotEmpty()
-    private fun hasText(t: String) = rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+    private fun seesText(t: String) = rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
     private fun type(t: String, text: String, scroll: Boolean = true) {
         if (scroll) runCatching { tag(t).performScrollTo() }
         tag(t).performTextClearance(); tag(t).performTextInput(text); hideKeyboard()
     }
     private fun waitTag(t: String, ms: Long = 20_000) = rule.waitUntil(ms) { has(t) }
-    private fun waitText(t: String, ms: Long = 20_000) = rule.waitUntil(ms) { hasText(t) }
+    private fun waitText(t: String, ms: Long = 20_000) = rule.waitUntil(ms) { seesText(t) }
     private fun listTo(list: String, t: String) { tag(list).performScrollToNode(hasTestTag(t)) }
     private val vm get() = rule.activity.vm
 
@@ -188,7 +188,7 @@ class UiFlowTest {
         // ghee 3 tsp = 13.65 g -> 119.85; thalipeeth (not in the list) AI estimate 90 g x 2.5 -> 225.00; total 810.8
         tag("meal-total").assert(hasText("811 kcal", substring = true))
         listTo("draft-list", "item-4")
-        assertTrue("estimate is marked", hasText("AI estimate"))
+        assertTrue("estimate is marked", seesText("AI estimate"))
 
         // stepper: 3 -> 3.5 -> 3 chapati
         listTo("draft-list", "item-0")
