@@ -52,3 +52,33 @@ if st.get('ok'):
     print('\nEdits and deletes from the app WILL reach this Sheet.')
 else:
     print('\nThis script cannot take edits or deletes yet (version 1): meals still arrive; update the script for edits.')
+
+
+# ------------------------------------------------------------------ timing of each hop, to see where slow answers come from
+import http.client, urllib.parse
+
+
+def hop(method, url, body=None, timeout=45):
+    u = urllib.parse.urlsplit(url)
+    c = http.client.HTTPSConnection(u.netloc, timeout=timeout)
+    t = time.time()
+    try:
+        c.request(method, u.path + ('?' + u.query if u.query else ''), body=body, headers={'Content-Type': 'application/json'} if body else {})
+        r = c.getresponse()
+        data = r.read()
+        return r.status, r.getheader('Location'), int((time.time() - t) * 1000), data[:120]
+    except Exception as e:
+        return -1, None, int((time.time() - t) * 1000), repr(e)[:120].encode()
+    finally:
+        c.close()
+
+
+print('\n=== 6 pings, each hop timed separately (POST to script.google.com, then GET of the result)')
+for i in range(6):
+    s1, loc, ms1, _ = hop('POST', URL, json.dumps({'action': 'ping', 'token': TOKEN}).encode())
+    if s1 in (301, 302, 303, 307) and loc:
+        s2, _, ms2, data = hop('GET', loc)
+        print(f'ping {i + 1}: POST {s1} in {ms1} ms -> GET {s2} in {ms2} ms {data[:60]!r}')
+    else:
+        print(f'ping {i + 1}: POST {s1} in {ms1} ms (no redirect)')
+    time.sleep(2)
