@@ -1,40 +1,50 @@
 package com.microfoods.app
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOn
-import androidx.test.espresso.Espresso
-import org.junit.rules.TestWatcher
-import org.junit.runner.Description
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import com.microfoods.core.Days
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.FixMethodOrder
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runners.MethodSorters
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
- * Walks the whole 0.1 loop on an emulator in demo mode (sample AI answers, no Sheet):
- * settings, day type, capture, draft card edits, weighed grams, confirm, today, accuracy report.
- * Expected numbers are worked out by hand from data/foods.json (see comments).
+ * Walks every flow on an emulator against apps-script/test/server.js on the computer running the emulator
+ * (10.0.2.2): the REAL Sheet script on in-memory Sheets, and a fake Gemini that answers in Gemini's format and
+ * refuses the first meal on gemini-3.8-flash with a quota error. Expected numbers are worked out by hand from
+ * data/foods.json (see comments).
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class UiFlowTest {
@@ -46,16 +56,20 @@ class UiFlowTest {
         override fun failed(e: Throwable?, d: Description) { runCatching { shot("fail-" + d.methodName) } }
     }
 
-    /** Closes the snackbar so it does not sit on top of the button the test taps next. */
+    @Before
+    fun pointAtLocalServer() {
+        GeminiClient.base = "$HOST/v1beta/models/"
+        Backend.allowHttp = true
+    }
+
+    // ------------------------------------------------------------------ helpers
+
     private fun dismissMessage() {
-        rule.onAllNodesWithContentDescription("Dismiss").fetchSemanticsNodes().indices.forEach { _ ->
-            runCatching { rule.onAllNodesWithContentDescription("Dismiss")[0].performClick() }
-        }
+        repeat(3) { runCatching { rule.onAllNodesWithContentDescription("Dismiss")[0].performClick() } }
         rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Dismiss").fetchSemanticsNodes().isEmpty() }
     }
 
     private fun hideKeyboard() { runCatching { Espresso.closeSoftKeyboard() }; settle(300) }
-
     private fun settle(ms: Long = 600) { rule.waitForIdle(); Thread.sleep(ms); rule.waitForIdle() }
 
     private fun shot(name: String) {
@@ -67,138 +81,331 @@ class UiFlowTest {
     }
 
     private fun tag(t: String) = rule.onNodeWithTag(t)
-    private fun type(t: String, text: String) { tag(t).performScrollTo(); tag(t).performTextClearance(); tag(t).performTextInput(text); hideKeyboard() }
-    private fun waitTag(t: String, ms: Long = 15_000) = rule.waitUntil(ms) { rule.onAllNodesWithTag(t).fetchSemanticsNodes().isNotEmpty() }
-    private fun waitText(t: String, ms: Long = 15_000) = rule.waitUntil(ms) { rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() }
-    private fun draftTo(t: String) { tag("draft-list").performScrollToNode(hasTestTag(t)) }
+    private fun has(t: String) = rule.onAllNodesWithTag(t).fetchSemanticsNodes().isNotEmpty()
+    private fun hasText(t: String) = rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+    private fun type(t: String, text: String, scroll: Boolean = true) {
+        if (scroll) runCatching { tag(t).performScrollTo() }
+        tag(t).performTextClearance(); tag(t).performTextInput(text); hideKeyboard()
+    }
+    private fun waitTag(t: String, ms: Long = 20_000) = rule.waitUntil(ms) { has(t) }
+    private fun waitText(t: String, ms: Long = 20_000) = rule.waitUntil(ms) { hasText(t) }
+    private fun listTo(list: String, t: String) { tag(list).performScrollToNode(hasTestTag(t)) }
+    private val vm get() = rule.activity.vm
+
+    private fun http(path: String, post: Boolean = false): String {
+        val c = URL(HOST + path).openConnection() as HttpURLConnection
+        if (post) { c.requestMethod = "POST"; c.doOutput = true; c.outputStream.use { it.write("{}".toByteArray()) } }
+        return c.inputStream.bufferedReader().use { it.readText() }.also { c.disconnect() }
+    }
+
+    private fun sheetLog(): List<JSONObject> = JSONObject(http("/debug/sheet")).getJSONArray("log").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+    private fun geminiCalls(): List<JSONObject> = JSONArray(http("/debug/gemini")).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+    private fun active(rows: List<JSONObject>) = rows.filter { it.getString("status") == "active" }
+    private fun kcal(rows: List<JSONObject>) = rows.sumOf { it.optDouble("kcal", 0.0) }
+
+    private fun waitSent(ms: Long = 30_000) {
+        settle()
+        rule.waitUntil(ms) { vm.data.value.let { it.pendingMeals.isEmpty() && it.pendingStatus.isEmpty() && it.pendingDays.isEmpty() } && !vm.syncing }
+    }
+
+    /** A plate-like JPEG in the app's photo folder, as the camera would leave it. */
+    private fun fakePhoto(label: Boolean = false): File {
+        val bmp = Bitmap.createBitmap(1600, 1200, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(235, 228, 214))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        if (label) {
+            p.color = Color.BLACK; p.textSize = 70f
+            listOf("Nutrition Information", "Per 100 g", "Energy 378 kcal", "Protein 75.8 g", "Carbohydrate 6 g", "Fat 6 g").forEachIndexed { i, t -> c.drawText(t, 80f, 160f + i * 140f, p) }
+        } else {
+            p.color = Color.rgb(200, 200, 205); c.drawCircle(800f, 600f, 520f, p)
+            p.color = Color.rgb(214, 170, 110); c.drawCircle(600f, 520f, 180f, p)
+            p.color = Color.rgb(220, 170, 40); c.drawCircle(1000f, 480f, 140f, p)
+            p.color = Color.rgb(90, 130, 60); c.drawCircle(950f, 820f, 150f, p)
+        }
+        val f = Photos.newFile(inst.targetContext)
+        FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        return f
+    }
+
+    private val today get() = Days.dayOf(System.currentTimeMillis(), 4)
+
+    // ------------------------------------------------------------------ tests
 
     @Test
-    fun a_logOneMeal() {
-        shot("01-today-empty")
+    fun a_setupAndConnectionCheck() {
+        http("/debug/reset", post = true)
+        shot("01-diary-first-run")
+        assertTrue("first run shows how to start", has("setup-card"))
 
-        // settings: demo backend, test mode, a 160 ml katori and 40 g chapatis
-        tag("open-settings").performClick()
-        settle()
-        shot("02-settings")
-        type("endpoint", "demo")
-        // the connection test must tell you what happened (build 4 showed nothing)
-        tag("ping").performScrollTo(); tag("ping").performClick()
-        waitText("Connected to 'Demo'")
-        dismissMessage()
+        tag("tab-settings").performClick(); settle()
+        shot("02-settings-empty")
+        type("gemini-key", "test-gemini-key")
+        tag("save-key").performClick()
+        // the key is checked for real against (fake) Gemini; the Sheet is not set up yet
+        waitText("Works (gemini-3.8-flash)")
+        waitText("Not connected")
+        type("endpoint", "$HOST/exec")
+        type("token", "test-token-0123456789abcdef")
+        tag("check-all").performScrollTo(); tag("check-all").performClick()
+        waitText("Connected to 'Micro Foods' (script version 2)")
+        tag("checks").performScrollTo()
+        shot("03-settings-checked")
+
         type("katori", "160")
         type("piece-chapati", "40")
-        tag("test-mode").performScrollTo(); tag("test-mode").performClick()
-        tag("test-mode").assertIsOn()
         tag("save-settings").performScrollTo(); tag("save-settings").performClick()
         waitText("Saved.")
-        tag("endpoint").performScrollTo()
-        shot("03-settings-filled")
-        rule.onNodeWithContentDescription("Back").performClick()
-        settle()
-        waitText("Accuracy test is on")
+        dismissMessage()
+        tag("test-mode").performScrollTo(); tag("test-mode").performClick()
+        tag("test-mode").assertIsOn()
 
+        // the key is stored encrypted, never as plain text
+        val saved = File(inst.targetContext.filesDir, "microfoods.json").readText()
+        assertFalse("key not in plain text", saved.contains("test-gemini-key"))
+        assertTrue(vm.data.value.settings.hasGeminiKey)
+
+        tag("tab-diary").performClick(); settle()
+        assertFalse("setup card gone once the key is in", has("setup-card"))
+    }
+
+    @Test
+    fun b_photoMealReadByGeminiAndSentToSheet() {
         tag("daytype-Gym").performClick()
-        tag("log-meal").performClick()
-        settle()
-        type("hint", "ghee roti, 3 chapati, bhendi, varan")
-        shot("04-capture")
-        tag("analyse").performClick()
-        // item cards below the fold are not composed yet, so wait for the first and scroll to the last
-        waitTag("item-0")
-        shot("05-draft-from-ai")
-        draftTo("item-3")
-        rule.onNodeWithTag("meal-total").assert(hasText("586 kcal", substring = true))
-        draftTo("item-0")
+        tag("log-meal").performClick(); settle()
+        val photo = fakePhoto()
+        rule.runOnUiThread { vm.setPhoto(photo) }
+        type("hint", "ghee roti, 3 chapati, bhendi, varan, thalipeeth", scroll = false)
+        tag("slot-Lunch").performClick()
+        shot("04-capture-with-photo")
+        tag("analyse").performScrollTo(); tag("analyse").performClick()
+
+        // gemini-3.8-flash says "quota exceeded"; the app moves on to gemini-3.5-flash by itself
+        waitTag("item-0", 40_000)
+        waitText("Read by gemini-3.5-flash")
+        shot("05-draft-from-gemini")
+        // chapati 3 x 40 g = 120 g -> 242.77 kcal; bhindi 160 ml x 0.7 = 112 g -> 124.10; dal 160 g -> 99.08;
+        // ghee 3 tsp = 13.65 g -> 119.85; thalipeeth (not in the list) AI estimate 90 g x 2.5 -> 225.00; total 810.8
+        tag("meal-total").assert(hasText("811 kcal", substring = true))
+        listTo("draft-list", "item-4")
+        assertTrue("estimate is marked", hasText("AI estimate"))
 
         // stepper: 3 -> 3.5 -> 3 chapati
+        listTo("draft-list", "item-0")
         tag("plus-0").performClick(); settle(200)
-        rule.onNodeWithTag("qty-0").assert(hasText("3.5"))
+        tag("qty-0").assert(hasText("3.5"))
         tag("minus-0").performClick(); settle(200)
-        rule.onNodeWithTag("qty-0").assert(hasText("3"))
+        tag("qty-0").assert(hasText("3"))
 
         // swap varan (dal) for moong dal through the picker
-        draftTo("item-name-2"); tag("item-name-2").performClick()
-        settle()
+        listTo("draft-list", "item-name-2"); tag("item-name-2").performClick(); settle()
         waitTag("food-search")
         tag("food-search").performTextInput("moong")
         waitTag("food-moong_dal")
         shot("06-food-picker")
-        tag("food-moong_dal").performClick()
-        settle()
+        tag("food-moong_dal").performClick(); settle()
 
-        // add a glass of chaas by its Marathi name
-        dismissMessage()
-        draftTo("add-item"); tag("add-item").performClick()
+        // add a katori of chaas by its Marathi name
+        listTo("draft-list", "add-item"); tag("add-item").performClick()
         waitTag("food-search")
         tag("food-search").performTextInput("taak")
         waitTag("food-chaas")
-        tag("food-chaas").performClick()
-        settle()
+        tag("food-chaas").performClick(); settle()
 
         // weighed grams for the accuracy test
-        listOf("112", "120", "150", "12", "170").forEachIndexed { i, g -> draftTo("weighed-$i"); type("weighed-$i", g) }
-        draftTo("item-0")
+        listOf("112", "120", "150", "12", "95", "170").forEachIndexed { i, g -> listTo("draft-list", "weighed-$i"); type("weighed-$i", g, scroll = false) }
+        listTo("draft-list", "item-0")
         shot("07-draft-edited")
-
-        // chapati 3 x 40 g = 120 g -> 242.77 kcal; bhindi 160 ml x 0.7 = 112 g -> 124.10;
-        // moong dal 160 g -> 80.00; ghee 3 tsp = 13.65 g -> 119.85; chaas 160 g -> 30.15; total 596.9
-        rule.onNodeWithTag("meal-total").assert(hasText("597 kcal", substring = true))
+        // moong dal 160 g -> 80.00 and chaas 160 g -> 30.15 instead of dal: 242.77 + 124.10 + 80.00 + 119.85 + 225 + 30.15 = 821.9
+        tag("meal-total").assert(hasText("822 kcal", substring = true))
         dismissMessage()
         tag("confirm").performClick()
-        waitText("597 kcal")
-        shot("08-today-with-meal")
-        assertTrue(rule.onAllNodesWithText("597 kcal", substring = true).fetchSemanticsNodes().isNotEmpty())
+        waitText("822 kcal")
+        shot("08-diary-with-meal")
 
-        // the meal reaches the (demo) Sheet: no "waiting" line left
-        rule.waitUntil(10_000) { rule.onAllNodesWithTag("sync-now").fetchSemanticsNodes().isEmpty() }
-
-        tag("open-settings").performClick()
-        settle()
-        tag("accuracy").performScrollTo()
-        shot("09-accuracy-report")
-        assertTrue(rule.onAllNodesWithText("1 of 20 weighed meals").fetchSemanticsNodes().isNotEmpty())
+        waitSent()
+        val rows = sheetLog()
+        assertEquals(6, rows.size)
+        assertEquals(6, active(rows).size)
+        assertEquals(821.9, kcal(rows), 0.5)
+        assertTrue("estimate row is labelled", rows.any { it.getString("food_id") == "AI_ESTIMATE" && it.getString("item") == "Thalipeeth" })
+        assertEquals("gemini-3.5-flash", rows.first().getString("model"))
+        val meals = geminiCalls().filter { it.getString("kind") == "meal" }
+        assertEquals("refused, read with hint, read without hint (test mode)", 3, meals.size)
+        assertEquals("gemini-3.8-flash", meals[0].getString("model"))
+        assertTrue("the photo went along", meals[1].getInt("imageBytes") > 10_000 && meals[1].getString("hint").contains("thalipeeth"))
+        assertTrue("photo-only reading has no hint", meals[2].isNull("hint") && meals[2].getBoolean("image"))
+        assertTrue("day type reached the Days tab", JSONObject(http("/debug/sheet")).getJSONArray("days").toString().contains("Gym"))
     }
 
     @Test
-    fun b_dataSurvivesRestart() {
-        // the meal from test a is still there after the activity is recreated
-        rule.activityRule.scenario.recreate()
-        settle()
-        waitText("597 kcal")
-        val saved = File(inst.targetContext.filesDir, "microfoods.json").readText()
-        assertTrue("meal saved to disk", saved.contains("\"slot\""))
-        assertEquals(1, Regex("\"meal_id\"").findAll(saved).count())
-        shot("10-after-restart")
+    fun c_editQuickAddAndDelete() {
+        // edit: 3 -> 2 chapati; the Sheet keeps the old rows marked 'replaced'
+        listTo("diary-list", "meal-Lunch"); tag("meal-Lunch").performClick(); settle()
+        waitText("Edit meal")
+        tag("minus-0").performClick(); tag("minus-0").performClick(); settle(200)
+        tag("qty-0").assert(hasText("2"))
+        // 821.88 - 40 g of chapati (80.92) = 740.96
+        tag("meal-total").assert(hasText("741 kcal", substring = true))
+        shot("09-edit-meal")
+        tag("confirm").performClick()
+        waitText("Meal updated.")
+        waitSent()
+        var rows = sheetLog()
+        assertEquals(12, rows.size)
+        assertEquals(6, rows.count { it.getString("status") == "replaced" })
+        assertEquals(740.96, kcal(active(rows)), 0.5)
+
+        // quick add: totals only, no AI
+        dismissMessage()
+        tag("log-meal").performClick(); settle()
+        tag("slot-Snacks").performClick()
+        tag("quick").performScrollTo(); tag("quick").performClick()
+        waitTag("quick-kcal")
+        tag("quick-name").performTextInput("Office samosa")
+        tag("quick-kcal").performTextInput("260")
+        tag("quick-protein").performTextInput("5")
+        hideKeyboard()
+        shot("10-quick-add")
+        tag("quick-add").performClick(); settle()
+        tag("meal-total").assert(hasText("260 kcal", substring = true))
+        tag("confirm").performClick()
+        waitText("Saved: 260 kcal")
+        waitSent()
+        assertTrue(sheetLog().any { it.getString("food_id") == "QUICK_ADD" && it.getString("status") == "active" })
+
+        // delete it from the meal's menu
+        dismissMessage()
+        listTo("diary-list", "meal-menu-Snacks"); tag("meal-menu-Snacks").performClick(); settle()
+        tag("menu-delete").performClick(); settle()
+        shot("11-delete-confirm")
+        tag("confirm-ok").performClick()
+        waitText("Meal deleted.")
+        waitSent()
+        rows = sheetLog()
+        assertEquals("deleted", rows.first { it.getString("food_id") == "QUICK_ADD" }.getString("status"))
+        assertFalse(has("meal-Snacks"))
     }
 
     @Test
-    fun c_manualEntryAndLabelFood() {
-        // a whey from its label: 1 scoop 35 g, 390 kcal and 75 g protein per 100 g -> 136.5 kcal, 26.25 g protein
-        tag("open-settings").performClick()
-        settle()
-        type("label-name", "MuscleBlaze whey")
-        type("label-kcal", "390"); type("label-protein", "75"); type("label-carbs", "10"); type("label-fat", "5")
-        type("label-scoop", "35")
+    fun d_favouriteOnAnEarlierDayAndWeight() {
+        listTo("diary-list", "meal-menu-Lunch"); tag("meal-menu-Lunch").performClick(); settle()
+        tag("menu-favourite").performClick(); settle()
+        type("fav-name", "Usual lunch", scroll = false)
+        tag("fav-name-ok").performClick()
+        waitText("Saved to favourites")
+        dismissMessage()
+
+        // yesterday: empty, then one tap on the favourite
+        tag("day-prev").performClick(); settle()
+        waitText("Nothing logged on this day.")
+        tag("log-meal").performClick(); settle()
+        waitText("for ")
+        tag("fav-Usual lunch").performScrollTo()
+        shot("12-capture-favourites")
+        tag("fav-Usual lunch").performClick(); settle()
+        tag("meal-total").assert(hasText("741 kcal", substring = true))
+        tag("confirm").performClick()
+        waitText("741 kcal")
+        val yesterday = today.minusDays(1).toString()
+        assertEquals(yesterday, vm.day.toString())
+
+        // weight for that day
+        tag("weight-chip").performClick(); settle()
+        type("weight", "84.6", scroll = false)
+        tag("weight-ok").performClick()
+        waitText("84.6 kg")
+        shot("13-yesterday-with-favourite")
+        waitSent()
+        val rows = active(sheetLog()).filter { it.getString("day") == yesterday }
+        assertEquals(6, rows.size)
+        assertTrue(JSONObject(http("/debug/sheet")).getJSONArray("days").toString().contains("84.6"))
+        tag("day-today").performClick(); settle()
+    }
+
+    @Test
+    fun e_labelScanAndWeek() {
+        tag("tab-foods").performClick(); settle()
+        val label = fakePhoto(label = true)
+        rule.runOnUiThread { vm.scanLabel(label) }
+        waitTag("label-form", 30_000)
+        listTo("foods-list", "label-form")
+        tag("label-name").assert(hasText("MuscleBlaze Raw Whey"))
+        tag("label-scoop").assert(hasText("33"))
+        shot("14-label-read")
         tag("label-add").performScrollTo(); tag("label-add").performClick()
-        settle()
-        shot("11-label-food-added")
-        rule.onNodeWithContentDescription("Back").performClick()
-        settle()
+        waitText("Added MuscleBlaze Raw Whey")
+        assertTrue(geminiCalls().any { it.getString("kind") == "label" && it.getBoolean("image") })
 
-        tag("log-meal").performClick()
-        settle()
-        tag("manual").performClick()
-        settle()
+        // log a scoop: 33 g x 378 kcal per 100 g = 124.7 kcal
+        tag("tab-diary").performClick(); settle()
+        tag("log-meal").performClick(); settle()
+        tag("slot-Snacks").performClick()
+        tag("manual").performScrollTo(); tag("manual").performClick(); settle()
         tag("add-item").performClick()
         waitTag("food-search")
         tag("food-search").performTextInput("whey")
-        waitTag("food-my_muscleblaze_whey")
-        tag("food-my_muscleblaze_whey").performClick()
-        settle()
-        rule.onNodeWithTag("meal-total").assert(hasText("137 kcal", substring = true))
-        shot("12-manual-whey")
+        waitTag("food-my_muscleblaze_raw_whey")
+        tag("food-my_muscleblaze_raw_whey").performClick(); settle()
+        tag("meal-total").assert(hasText("125 kcal", substring = true))
         tag("confirm").performClick()
-        waitText("137 kcal")
-        shot("13-today-two-meals")
+        waitText("Saved: 125 kcal")
+
+        tag("tab-week").performClick(); settle()
+        waitTag("week-summary")
+        shot("15-week")
+        listTo("week-list", "copy-claude"); tag("copy-claude").performClick()
+        waitText("Copied")
+        val text = vm.claudeText(AppVm.mondayOf(today), today)
+        assertTrue(text.contains("2300 kcal and 175 g protein"))
+        assertTrue(text.contains("MuscleBlaze Raw Whey"))
+        listTo("week-list", "chart-protein")
+        shot("16-week-charts")
+    }
+
+    @Test
+    fun f_offlineQueueCatchesUp() {
+        // a Sheet link that cannot be reached: the meal is kept and waits
+        tag("tab-settings").performClick(); settle()
+        type("endpoint", "http://10.0.2.2:9/exec")
+        tag("save-settings").performScrollTo(); tag("save-settings").performClick()
+        tag("tab-diary").performClick(); settle()
+        tag("log-meal").performClick(); settle()
+        tag("slot-Dinner").performClick()
+        tag("quick").performScrollTo(); tag("quick").performClick()
+        waitTag("quick-kcal")
+        tag("quick-kcal").performTextInput("500"); hideKeyboard()
+        tag("quick-add").performClick(); settle()
+        tag("confirm").performClick()
+        waitText("Not sent yet")
+        waitTag("sync-now")
+        shot("17-waiting-offline")
+        assertEquals(1, vm.data.value.pendingMeals.size)
+
+        // back online: one tap sends it
+        tag("tab-settings").performClick(); settle()
+        type("endpoint", "$HOST/exec")
+        tag("save-settings").performScrollTo(); tag("save-settings").performClick()
+        tag("tab-diary").performClick(); settle()
+        tag("sync-now").performClick()
+        waitText("Everything is in the Sheet.")
+        waitSent()
+        assertTrue(active(sheetLog()).any { it.getString("slot") == "Dinner" && it.getDouble("kcal") == 500.0 })
+    }
+
+    @Test
+    fun g_dataSurvivesRestart() {
+        rule.activityRule.scenario.recreate()
+        settle()
+        waitTag("meal-Lunch")
+        val saved = File(inst.targetContext.filesDir, "microfoods.json").readText()
+        assertTrue(saved.contains("Usual lunch"))
+        assertTrue(saved.contains("my_muscleblaze_raw_whey"))
+        assertFalse(saved.contains("test-gemini-key"))
+        shot("18-after-restart")
+    }
+
+    companion object {
+        const val HOST = "http://10.0.2.2:8080"
     }
 }

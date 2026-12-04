@@ -19,12 +19,8 @@ import com.microfoods.core.AppData
 import com.microfoods.core.Days
 import com.microfoods.core.Food
 import com.microfoods.core.FoodDb
-import com.microfoods.core.Json
-import com.microfoods.core.JMap
-import com.microfoods.core.Settings
-import com.microfoods.core.bool
-import com.microfoods.core.obj
-import com.microfoods.core.str
+import com.microfoods.core.SyncInfo
+import com.microfoods.core.int
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,8 +29,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
@@ -54,7 +48,11 @@ object Repo {
     fun init(ctx: Context) = synchronized(lock) {
         if (file != null) return@synchronized
         val f = File(ctx.filesDir, "microfoods.json")
-        val data = runCatching { AppData.parse(if (f.exists()) f.readText() else null) }.getOrElse { AppData() }
+        val data = runCatching { AppData.parse(if (f.exists()) f.readText() else null) }.getOrElse {
+            // never lose a meal to a bad file: keep a copy before starting fresh
+            runCatching { f.copyTo(File(ctx.filesDir, "microfoods-unreadable-${System.currentTimeMillis()}.json")) }
+            AppData()
+        }
         db = FoodDb.parse(ctx.assets.open("foods.json").bufferedReader().use { it.readText() })
         data.customFoods.forEach(db::add)
         file = f
@@ -75,69 +73,36 @@ object Repo {
         db.add(food)
         update { d -> d.copy(customFoods = d.customFoods.filter { it.id != food.id } + food) }
     }
-}
 
-/** Talks to your Apps Script. Endpoint "demo" answers with sample data so the app can be tried without a Sheet. */
-class Backend(private val s: Settings) {
-    fun call(body: Map<String, Any?>): String {
-        if (s.demo) return Demo.answer(body)
-        if (!s.connected) error("Add your Sheet link and token in Settings first.")
-        val payload = Json.write(body + ("token" to s.token)).toByteArray()
-        var conn = (URL(s.endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; doOutput = true; instanceFollowRedirects = false
-            connectTimeout = 20_000; readTimeout = 120_000
-            setRequestProperty("Content-Type", "application/json")
-        }
-        conn.outputStream.use { it.write(payload) }
-        var code = conn.responseCode
-        var hops = 0
-        // Apps Script answers a POST with a redirect to the result, which must be fetched with GET
-        while (code in 301..308 && hops < 5) {
-            val next = conn.getHeaderField("Location") ?: break
-            conn.disconnect()
-            conn = (URL(next).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false; connectTimeout = 20_000; readTimeout = 120_000
-            }
-            code = conn.responseCode
-            hops++
-        }
-        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-        conn.disconnect()
-        if (code !in 200..299) error("The Sheet answered $code.")
-        if (!text.trimStart().startsWith("{")) error("The Sheet link did not answer with data. Check the web app is deployed with access 'Anyone'.")
-        return text
-    }
-
-    fun callObj(body: Map<String, Any?>): JMap {
-        val m = Json.parseObj(call(body))
-        if (m.bool("ok") == false) error(m.str("error") ?: "The Sheet reported an error.")
-        return m
+    fun removeFood(id: String) = synchronized(lock) {
+        db.remove(id)
+        update { d -> d.copy(customFoods = d.customFoods.filter { it.id != id }) }
     }
 }
 
-/** Sample answers for demo mode and the emulator tests. */
+/** Sample answers: Sheet link "demo" and Gemini key "demo" let you try the app with nothing set up. */
 object Demo {
-    fun answer(body: Map<String, Any?>): String = when (body["action"]) {
-        "ping" -> """{"ok":true,"sheet":"Demo","model":"demo","hasKey":true}"""
-        "append" -> {
-            val rows = (body["rows"] as? List<*>)?.size ?: 0
-            """{"ok":true,"added":$rows,"skipped":0,"photo_urls":{}}"""
-        }
-        "analyze" -> {
-            val hint = (body["hint"] as? String).orEmpty().lowercase()
-            val withHint = body["with_hint"] != false
-            val ghee = withHint && "ghee" in hint
-            buildString {
-                append("""{"ok":true,"model":"demo","note":"Demo answer","items":[""")
-                append("""{"food_id":"chapati","seen_as":"Chapati","qty":3,"unit":"piece","est_grams":${if (withHint) 105 else 90},"confidence":0.9},""")
-                append("""{"food_id":"bhindi","seen_as":"Bhendi bhaji","qty":1,"unit":"katori","est_grams":${if (withHint) 130 else 150},"confidence":0.7},""")
-                append("""{"food_id":"dal","seen_as":"Varan","qty":1,"unit":"katori","est_grams":${if (withHint) 160 else 140},"confidence":0.8}""")
-                if (ghee) append(""",{"food_id":"ghee","seen_as":"Ghee on chapati","qty":3,"unit":"tsp","est_grams":13,"confidence":0.6,"addon_for":"Chapati"}""")
-                append("]}")
-            }
-        }
-        else -> """{"ok":false,"error":"unknown action"}"""
+    fun sheet(body: Map<String, Any?>): String = when (body["action"]) {
+        "ping" -> """{"ok":true,"app":"micro-foods","version":2,"sheet":"Demo"}"""
+        "append" -> """{"ok":true,"added":${(body["rows"] as? List<*>)?.size ?: 0},"skipped":0,"days":0,"version":2}"""
+        "set_status" -> """{"ok":true,"updated":${(body["statuses"] as? Map<*, *>)?.size ?: 0},"missing":[]}"""
+        else -> """{"ok":false,"error":"Unknown action: ${body["action"]}"}"""
     }
+
+    fun meal(hint: String, withHint: Boolean): String {
+        val h = if (withHint) hint.lowercase() else ""
+        val items = mutableListOf(
+            """{"food_id":"chapati","name":"Chapati","qty":3,"unit":"piece","grams":${if (withHint) 105 else 90},"confidence":0.9,"kcal_100g":300,"protein_100g":9,"carbs_100g":45,"fat_100g":9}""",
+            """{"food_id":"bhindi","name":"Bhendi bhaji","qty":1,"unit":"katori","grams":${if (withHint) 130 else 150},"confidence":0.7,"kcal_100g":110,"protein_100g":2,"carbs_100g":8,"fat_100g":8}""",
+            """{"food_id":"dal","name":"Varan","qty":1,"unit":"katori","grams":${if (withHint) 160 else 140},"confidence":0.8,"kcal_100g":60,"protein_100g":4,"carbs_100g":8,"fat_100g":1}""",
+        )
+        if ("ghee" in h) items += """{"food_id":"ghee","name":"Ghee on chapati","qty":3,"unit":"tsp","grams":13,"confidence":0.6,"addon_for":"Chapati","kcal_100g":900,"protein_100g":0,"carbs_100g":0,"fat_100g":100}"""
+        if ("thalipeeth" in h) items += """{"food_id":"NONE","name":"Thalipeeth","qty":1,"unit":"piece","grams":90,"confidence":0.6,"kcal_100g":250,"protein_100g":8,"carbs_100g":35,"fat_100g":9,"fibre_100g":5}"""
+        return """{"items":[${items.joinToString(",")}],"note":"Demo answer"}"""
+    }
+
+    const val LABEL = """{"name":"Demo whey","serving_g":33,"kcal_100g":378,"protein_100g":75.8,"carbs_100g":6,"fat_100g":6,"fibre_100g":0}"""
+    const val PING = """{"ok":true}"""
 }
 
 object Photos {
@@ -166,7 +131,7 @@ object Photos {
     fun shrink(path: String) {
         val bmp = decode(path, 1280) ?: return
         val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
         File(path).writeBytes(out.toByteArray())
     }
 
@@ -180,36 +145,62 @@ object Photos {
     fun thumb(path: String?, side: Int = 320): Bitmap? = path?.takeIf { File(it).exists() }?.let { decode(it, side) }
 }
 
-/** Sends every meal and day note not yet in the Sheet. Retries later if offline; the Sheet skips repeats. */
+/**
+ * Sends every meal, day note and status change not yet in the Sheet. Safe to run any time: the Sheet skips row
+ * ids it already has, and a meal edited while it was being sent is sorted out on the next run.
+ */
 object Sync {
     private val mutex = Mutex()
     private val stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(Days.IST)
 
-    suspend fun run(appVersion: String): Result<Int> = mutex.withLock {
+    data class Outcome(val meals: Int, val statuses: Int, val oldScript: Boolean, val skipped: Boolean)
+
+    suspend fun run(appVersion: String): Result<Outcome> = mutex.withLock {
         withContext(Dispatchers.IO) {
-            runCatching {
-                val data = Repo.state.value
-                if (data.pendingMeals.isEmpty() && data.pendingDays.isEmpty()) return@runCatching 0
-                val backend = Backend(data.settings)
-                var sent = 0
-                val batches = data.pendingMeals.chunked(4).ifEmpty { listOf(emptyList()) }
+            val start = Repo.state.value
+            if (!Backend.ready(start.settings)) return@withContext Result.success(Outcome(0, 0, false, skipped = true))
+            if (start.pendingMeals.isEmpty() && start.pendingDays.isEmpty() && start.pendingStatus.isEmpty()) {
+                return@withContext Result.success(Outcome(0, 0, false, skipped = false))
+            }
+            val r = runCatching {
+                val backend = Backend(start.settings)
+                var sentMeals = 0
+                val meals = start.pendingMeals
+                val batches = meals.chunked(6).ifEmpty { listOf(emptyList()) }
                 batches.forEachIndexed { i, batch ->
-                    val days = if (i == 0) data.pendingDays else emptyList()
+                    val days = if (i == 0) Repo.state.value.pendingDays else emptyList()
+                    if (batch.isEmpty() && days.isEmpty()) return@forEachIndexed
                     val rows = batch.flatMap { it.sheetRows(Repo.db.version, appVersion, stamp.format(Instant.ofEpochMilli(it.loggedAt))) }
-                    val photos = batch.filter { it.photoUrl == null }.mapNotNull { m ->
-                        Photos.base64(m.photoFile)?.let { mapOf("meal_id" to m.mealId, "photo_b64" to it, "mime" to "image/jpeg") }
-                    }
-                    val res = backend.callObj(mapOf(
-                        "action" to "append", "rows" to rows, "meals" to photos,
+                    backend.callObj(mapOf(
+                        "action" to "append", "rows" to rows,
                         "days" to days.map { mapOf("day" to it.day, "day_type" to it.dayType, "weight_kg" to it.weightKg) },
                     ))
-                    @Suppress("UNCHECKED_CAST")
-                    val urls = (res.obj("photo_urls") ?: emptyMap()).mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
-                    Repo.update { d -> d.markSynced(batch.map { it.mealId }, urls).markDaysSynced(days.map { it.day }) }
-                    sent += batch.size
+                    val sent = batch.associate { m -> m.mealId to m.items.map { it.rowId }.toSet() }
+                    Repo.update { d -> d.markSent(sent).markDaysSynced(days.map { it.day }) }
+                    sentMeals += batch.size
                 }
-                sent
+                // edits and deletes of meals that were already in the Sheet
+                var statuses = 0
+                var oldScript = false
+                val pending = Repo.state.value.pendingStatus
+                if (pending.isNotEmpty()) {
+                    try {
+                        val res = backend.callObj(mapOf("action" to "set_status", "statuses" to pending))
+                        statuses = res.int("updated") ?: 0
+                        // rows the Sheet does not have need no change there
+                        Repo.update { d -> d.markStatusSynced(pending.keys) }
+                    } catch (e: Backend.SheetError) {
+                        if (e.message?.contains("Unknown action", ignoreCase = true) == true) oldScript = true else throw e
+                    }
+                }
+                Outcome(sentMeals, statuses, oldScript, skipped = false)
             }
+            val msg = r.fold(
+                { o -> if (o.oldScript) "Meals sent. Edits and deletes wait for the Sheet script update." else "Everything is in the Sheet." },
+                { e -> e.message ?: "Could not reach the Sheet." },
+            )
+            Repo.update { it.copy(lastSync = SyncInfo(System.currentTimeMillis(), r.isSuccess && r.getOrNull()?.oldScript != true, msg)) }
+            r
         }
     }
 }

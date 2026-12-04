@@ -88,36 +88,62 @@ data class Food(
 /** The food list on the phone: the shipped list plus foods you add. */
 class FoodDb(val version: String, val katoriDefaultMl: Double, foods: List<Food>) {
     private val list = foods.toMutableList()
+    private val index = HashMap<String, Food>().apply { list.forEach { put(it.id, it) } }
     val foods: List<Food> get() = list
 
-    fun byId(id: String?): Food? = if (id == null) null else list.firstOrNull { it.id == id }
+    fun byId(id: String?): Food? = if (id == null) null else index[id]
 
     fun add(food: Food) {
         list.removeAll { it.id == food.id }
         list += food
+        index[food.id] = food
     }
 
-    /** Ranked search over names and aliases: exact, then starts-with, then contains. */
-    fun search(query: String, limit: Int = 20): List<Food> {
+    fun remove(id: String) {
+        list.removeAll { it.id == id }
+        index.remove(id)
+    }
+
+    /**
+     * Ranked search over names and aliases: exact, starts-with, a word starts with it, every word of the query
+     * found, then contains. Foods in [prefer] (your own and recently used) come first within each rank.
+     */
+    fun search(query: String, limit: Int = 20, prefer: Collection<String> = emptyList()): List<Food> {
         val q = norm(query)
-        if (q.isEmpty()) return list.sortedBy { it.name }.take(limit)
+        val preferred = prefer.withIndex().associate { (i, id) -> id to i }
+        if (q.isEmpty()) {
+            val mine = list.filter { it.custom || it.id in preferred }.sortedBy { preferred[it.id] ?: Int.MAX_VALUE }
+            return (mine + list.filter { it.custom.not() && it.id !in preferred }.sortedBy { it.name }).take(limit)
+        }
+        val words = q.split(' ').filter { it.isNotEmpty() }
         fun score(f: Food): Int {
             val names = listOf(norm(f.name)) + f.aliases.map(::norm)
             return when {
                 names.any { it == q } -> 0
                 names.any { it.startsWith(q) } -> 1
                 names.any { n -> n.split(' ').any { it.startsWith(q) } } -> 2
-                names.any { it.contains(q) } -> 3
+                names.any { n -> words.all { w -> n.split(' ').any { it.startsWith(w) } } } -> 3
+                names.any { it.contains(q) } -> 4
                 else -> 9
             }
         }
-        return list.map { it to score(it) }.filter { it.second < 9 }.sortedWith(compareBy({ it.second }, { it.first.name }))
+        return list.map { it to score(it) }.filter { it.second < 9 }
+            .sortedWith(compareBy({ it.second }, { if (it.first.custom) 0 else 1 }, { preferred[it.first.id] ?: Int.MAX_VALUE }, { it.first.name.length }, { it.first.name }))
             .take(limit).map { it.first }
     }
 
-    /** What the model is allowed to choose from: ids, names, a few aliases and the units each food takes. */
-    fun listForModel(): List<Map<String, Any?>> = list.map {
-        linkedMapOf("id" to it.id, "name" to it.name, "aliases" to it.aliases.take(4), "units" to it.unitChoices())
+    /** A food whose name or alias is exactly [name] (ignoring case and punctuation), if any. */
+    fun exact(name: String): Food? {
+        val q = norm(name)
+        if (q.isEmpty()) return null
+        return list.firstOrNull { f -> norm(f.name) == q || f.aliases.any { norm(it) == q } }
+    }
+
+    /** One line per food for the AI: "id|name|alias, alias". Short, because it goes with every photo. */
+    fun promptLines(): String = list.joinToString("\n") { f ->
+        val n = norm(f.name)
+        val al = f.aliases.filter { !n.contains(norm(it)) }.take(4).joinToString(", ")
+        if (al.isEmpty()) "${f.id}|${f.name}" else "${f.id}|${f.name}|$al"
     }
 
     fun toJson(): String = Json.write(mapOf("version" to version, "katori_default_ml" to katoriDefaultMl, "foods" to list.map { it.toMap() }))

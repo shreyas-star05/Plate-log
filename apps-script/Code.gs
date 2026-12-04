@@ -1,15 +1,19 @@
 /**
- * Micro Foods backend: an Apps Script bound to your Google Sheet.
+ * Micro Foods backend: an Apps Script bound to your Google Sheet. Version 2.
  *
- *  - analyze: sends the meal photo (or typed description) to Gemini with your food list; Gemini must pick
- *    each item from that list and return count, unit and a gram estimate. It never returns calories.
- *  - append:  writes confirmed rows to the Log tab. Each row carries a UUID made on the phone, and rows
- *    already in the Sheet are skipped, so retries from the offline queue never duplicate.
+ * The app reads photos with Gemini itself (your key stays on the phone), so this script only needs your Sheet:
+ *  - append:     writes confirmed rows to the Log tab. Each row carries a UUID made on the phone, and rows
+ *                already in the Sheet are skipped, so retries from the offline queue never duplicate.
+ *  - set_status: marks rows of a meal you edited ("replaced") or deleted ("deleted") on the phone. Totals and the
+ *                weekly report count only "active" rows.
  *  - weeklyReport: runs Sunday 21:00 IST, writes the Weekly report tab and emails you the summary.
  *
- * First time: run firstTimeSetup() from the editor (Run menu). It creates the tabs, the token and the
- * Sunday trigger, and prints the token. Then set GEMINI_API_KEY in Project Settings > Script properties.
+ * First time: run firstTimeSetup() from the editor (Run menu). It creates the tabs, the token and the Sunday
+ * trigger, and prints the token. Updating from version 1: paste this file over the old one, Save, then
+ * Deploy > Manage deployments > pencil > Version: New version > Deploy (the web app link stays the same).
  */
+
+var VERSION = 2;
 
 // Same order as Meal.LOG_COLUMNS in the app (a test in the repo checks they match).
 var LOG_COLUMNS = [
@@ -20,15 +24,13 @@ var LOG_COLUMNS = [
 ];
 var DAYS_COLUMNS = ['day', 'day_type', 'weight_kg', 'notes'];
 var DAY_TYPES = ['Gym', 'Rest', 'Travel', 'Outside food', 'Festival'];
-var UNITS = ['piece', 'katori', 'bowl', 'plate', 'glass', 'cup', 'scoop', 'tbsp', 'tsp', 'g', 'ml'];
-var DEFAULT_MODEL = 'gemini-3.8-flash';
-var DEFAULT_FALLBACK = 'gemini-3.5-flash-lite';
+var STATUSES = ['active', 'replaced', 'deleted'];
 var TABS = { log: 'Log', days: 'Days', daily: 'Daily totals', targets: 'Targets', calib: 'Calibration', weekly: 'Weekly report' };
 
 // ---------------------------------------------------------------- web endpoints
 
 function doGet() {
-  return json_({ ok: true, app: 'micro-foods' });
+  return json_({ ok: true, app: 'micro-foods', version: VERSION });
 }
 
 function doPost(e) {
@@ -37,10 +39,11 @@ function doPost(e) {
     var token = prop_('TOKEN');
     if (!token || req.token !== token) return json_({ ok: false, error: 'Wrong token. Copy it again from the script log.' });
     switch (req.action) {
-      case 'ping': return json_({ ok: true, sheet: SpreadsheetApp.getActive().getName(), model: prop_('MODEL') || DEFAULT_MODEL, hasKey: !!prop_('GEMINI_API_KEY') });
-      case 'setup': setup_(); return json_({ ok: true });
-      case 'analyze': return json_(analyze_(req));
+      case 'ping': return json_({ ok: true, app: 'micro-foods', version: VERSION, sheet: SpreadsheetApp.getActive().getName() });
+      case 'setup': setup_(); return json_({ ok: true, version: VERSION });
       case 'append': return json_(append_(req));
+      case 'set_status': return json_(setStatus_(req));
+      case 'analyze': return json_({ ok: false, error: 'This script no longer reads photos: the app does it with your Gemini key.' });
       default: return json_({ ok: false, error: 'Unknown action: ' + req.action });
     }
   } catch (err) {
@@ -56,142 +59,6 @@ function prop_(k) {
   return PropertiesService.getScriptProperties().getProperty(k);
 }
 
-// ---------------------------------------------------------------- analyze
-
-function buildPrompt_(foods, hint, hasPhoto) {
-  var lines = foods.map(function (f) {
-    var al = (f.aliases && f.aliases.length) ? ' (also: ' + f.aliases.join(', ') + ')' : '';
-    return f.id + ': ' + f.name + al + ' [units: ' + (f.units || []).join(', ') + ']';
-  });
-  return [
-    'You log meals for a nutrition tracker. The food is mostly Maharashtrian home cooking.',
-    hasPhoto ? 'Look at the photo and list every distinct food item on the plate or in the bowls.'
-             : 'There is no photo. Read the description and list every food item in it.',
-    'For each item:',
-    '- food_id: pick from the FOOD LIST below. Use the closest home-style match when it is clearly the same dish',
-    '  (varan or amti -> dal, matki usal -> matki, poli -> chapati). Use UNKNOWN if nothing on the list fits;',
-    '  never force a wrong match.',
-    '- seen_as: a short name for what you see, in the words the person would use.',
-    '- qty and unit: prefer a unit listed for that food. Count pieces of chapati, bhakri, pav, eggs.',
-    '  A katori is a small steel bowl of about 150 ml.',
-    '- est_grams: your own estimate of the weight of that item as served.',
-    '- confidence: 0 to 1, how sure you are of both the food and the amount.',
-    'Do NOT return calories or nutrients; those come from a database.',
-    'Fats and sugar mentioned in the hint (ghee, butter, oil, sugar) are separate items with food_id ghee, butter,',
-    'oil or sugar, unit tsp, and addon_for set to the seen_as of the item they go on. "Ghee roti" or "butter',
-    'chapati" means 1 tsp per piece unless the hint gives an amount. Add no fat that is neither in the hint nor',
-    'clearly visible (a pat of butter, a pool of oil).',
-    hint ? 'HINT from the person (trust it for names, counts and preparation): ' + hint : 'No hint was given.',
-    '',
-    'FOOD LIST (id: name [units]):',
-    lines.join('\n')
-  ].join('\n');
-}
-
-function buildSchema_(foods) {
-  var ids = foods.map(function (f) { return f.id; }).concat(['UNKNOWN']);
-  return {
-    type: 'OBJECT',
-    properties: {
-      items: {
-        type: 'ARRAY',
-        items: {
-          type: 'OBJECT',
-          properties: {
-            food_id: { type: 'STRING', format: 'enum', enum: ids },
-            seen_as: { type: 'STRING' },
-            qty: { type: 'NUMBER' },
-            unit: { type: 'STRING', format: 'enum', enum: UNITS },
-            est_grams: { type: 'NUMBER' },
-            confidence: { type: 'NUMBER' },
-            addon_for: { type: 'STRING' }
-          },
-          required: ['food_id', 'seen_as', 'qty', 'unit', 'est_grams', 'confidence']
-        }
-      },
-      note: { type: 'STRING' }
-    },
-    required: ['items']
-  };
-}
-
-/** The answer text, skipping any "thought" parts that thinking models add. */
-function answerText_(resp) {
-  var c = resp && resp.candidates && resp.candidates[0];
-  var parts = (c && c.content && c.content.parts) || [];
-  var text = '';
-  parts.forEach(function (p) { if (p.text && !p.thought) text = p.text; });
-  if (!text) throw new Error('Gemini returned no answer' + (c && c.finishReason ? ' (' + c.finishReason + ')' : ''));
-  return text;
-}
-
-function callGemini_(model, body, key) {
-  var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
-    method: 'post',
-    contentType: 'application/json',
-    headers: { 'x-goog-api-key': key },
-    payload: JSON.stringify(body),
-    muteHttpExceptions: true
-  });
-  return { code: res.getResponseCode(), text: res.getContentText() };
-}
-
-function analyze_(req) {
-  var key = prop_('GEMINI_API_KEY');
-  if (!key) return { ok: false, error: 'GEMINI_API_KEY is not set in Script properties.' };
-  var foods = req.foods || [];
-  if (!foods.length) return { ok: false, error: 'No food list was sent.' };
-  var hasPhoto = !!req.image_b64;
-  var hint = req.with_hint === false ? '' : String(req.hint || '').slice(0, 300);
-  if (!hasPhoto && !hint) return { ok: false, error: 'Nothing to analyse: no photo and no description.' };
-  var parts = [{ text: buildPrompt_(foods, hint, hasPhoto) }];
-  if (hasPhoto) parts.push({ inlineData: { mimeType: req.mime || 'image/jpeg', data: req.image_b64 } });
-  var body = {
-    contents: [{ role: 'user', parts: parts }],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: buildSchema_(foods), temperature: 0.2 }
-  };
-  var models = [prop_('MODEL') || DEFAULT_MODEL, prop_('FALLBACK_MODEL') || DEFAULT_FALLBACK];
-  var last = '';
-  for (var i = 0; i < models.length; i++) {
-    var r = callGemini_(models[i], body, key);
-    if (r.code === 200) {
-      var parsed = JSON.parse(answerText_(JSON.parse(r.text)));
-      var out = { ok: true, model: models[i], items: parsed.items || [], note: parsed.note || '' };
-      if (hasPhoto && req.save_photo) {
-        var saved = trySavePhoto_(req.image_b64, req.mime, req.meal_id);
-        if (saved.url) out.photo_url = saved.url; else out.photo_error = saved.error;
-      }
-      return out;
-    }
-    last = models[i] + ' answered ' + r.code + ': ' + String(r.text).slice(0, 200);
-    // quota, overload or a retired model name: try the fallback; anything else is our request's fault
-    if ([404, 429, 500, 503].indexOf(r.code) < 0) break;
-  }
-  return { ok: false, error: last };
-}
-
-/** Saving the photo is a nice-to-have: if Drive is not allowed, the meal is still logged. */
-function trySavePhoto_(b64, mime, mealId) {
-  try {
-    return { url: savePhoto_(b64, mime, mealId) };
-  } catch (err) {
-    return { error: 'Photo not saved (Drive permission missing: run checkPermissions in the script). ' + String((err && err.message) || err).slice(0, 120) };
-  }
-}
-
-function savePhoto_(b64, mime, mealId) {
-  var folderId = prop_('PHOTO_FOLDER_ID');
-  var folder;
-  if (folderId) {
-    folder = DriveApp.getFolderById(folderId);
-  } else {
-    folder = DriveApp.createFolder('Micro Foods photos');
-    PropertiesService.getScriptProperties().setProperty('PHOTO_FOLDER_ID', folder.getId());
-  }
-  var blob = Utilities.newBlob(Utilities.base64Decode(b64), mime || 'image/jpeg', (mealId || Utilities.getUuid()) + '.jpg');
-  return folder.createFile(blob).getUrl();
-}
-
 // ---------------------------------------------------------------- append
 
 function append_(req) {
@@ -199,35 +66,66 @@ function append_(req) {
   lock.waitLock(20000);
   try {
     var ss = SpreadsheetApp.getActive();
-    var log = ss.getSheetByName(TABS.log) || setup_().log;
+    var log = logSheet_(ss);
     var header = log.getRange(1, 1, 1, log.getLastColumn()).getValues()[0];
     var idCol = header.indexOf('row_id');
     var last = log.getLastRow();
     var seen = {};
     if (last > 1) log.getRange(2, idCol + 1, last - 1, 1).getValues().forEach(function (r) { seen[r[0]] = true; });
 
-    var photoUrls = {};
-    var photoError = '';
-    (req.meals || []).forEach(function (m) {
-      if (!m.photo_b64 || !m.meal_id) return;
-      var saved = trySavePhoto_(m.photo_b64, m.mime, m.meal_id);
-      if (saved.url) photoUrls[m.meal_id] = saved.url; else photoError = saved.error;
-    });
-
     var fresh = [];
     var skipped = 0;
     (req.rows || []).forEach(function (row) {
       if (!row.row_id || seen[row.row_id]) { skipped++; return; }
       seen[row.row_id] = true;
-      if (!row.photo_url && photoUrls[row.meal_id]) row.photo_url = photoUrls[row.meal_id];
       fresh.push(header.map(function (h) { var v = row[h]; return v === undefined || v === null ? '' : v; }));
     });
     if (fresh.length) log.getRange(last + 1, 1, fresh.length, header.length).setValues(fresh);
 
     var daysSaved = upsertDays_(ss, req.days || []);
-    var out = { ok: true, added: fresh.length, skipped: skipped, days: daysSaved, photo_urls: photoUrls };
-    if (photoError) out.photo_error = photoError;
-    return out;
+    return { ok: true, added: fresh.length, skipped: skipped, days: daysSaved, version: VERSION };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** The Log tab, with every column the app sends (older Sheets get new columns added at the end). */
+function logSheet_(ss) {
+  var log = ss.getSheetByName(TABS.log) || setup_().log;
+  if (log.getLastRow() === 0) log.getRange(1, 1, 1, LOG_COLUMNS.length).setValues([LOG_COLUMNS]);
+  var header = log.getRange(1, 1, 1, log.getLastColumn()).getValues()[0];
+  var missing = LOG_COLUMNS.filter(function (c) { return header.indexOf(c) < 0; });
+  if (missing.length) log.getRange(1, header.length + 1, 1, missing.length).setValues([missing]);
+  return log;
+}
+
+/**
+ * Marks rows by id: {statuses: {row_id: 'replaced' | 'deleted' | 'active'}}. Ids not in the Sheet yet are
+ * reported back as missing, so the app can try again after the rows arrive.
+ */
+function setStatus_(req) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var want = req.statuses || {};
+    var log = logSheet_(SpreadsheetApp.getActive());
+    var header = log.getRange(1, 1, 1, log.getLastColumn()).getValues()[0];
+    var idCol = header.indexOf('row_id') + 1;
+    var stCol = header.indexOf('status') + 1;
+    var last = log.getLastRow();
+    var ids = last > 1 ? log.getRange(2, idCol, last - 1, 1).getValues() : [];
+    var updated = 0;
+    var found = {};
+    ids.forEach(function (r, i) {
+      var st = want[r[0]];
+      if (st === undefined) return;
+      if (STATUSES.indexOf(st) < 0) throw new Error('Unknown status: ' + st);
+      log.getRange(i + 2, stCol).setValue(st);
+      found[r[0]] = true;
+      updated++;
+    });
+    var missing = Object.keys(want).filter(function (k) { return !found[k]; });
+    return { ok: true, updated: updated, missing: missing };
   } finally {
     lock.releaseLock();
   }
@@ -326,17 +224,14 @@ function setup_() {
 }
 
 /**
- * Run from the editor if the app reports a missing permission. Touches every Google service the script uses,
- * so Google asks for all of them at once. On the consent screen tick EVERY box (Sheets, Drive, Gmail send,
- * external requests, triggers); unticked boxes are what cause "You do not have permission to call ...".
+ * Run from the editor if anything reports a missing permission. Touches every Google service the script uses, so
+ * Google asks for all of them at once: tick every box on the consent screen (Sheets, send email as you, triggers).
  */
 function checkPermissions() {
   SpreadsheetApp.getActive().getName();
-  DriveApp.getRootFolder().getName();
   MailApp.getRemainingDailyQuota();
-  UrlFetchApp.getRequest('https://generativelanguage.googleapis.com/');
   ScriptApp.getProjectTriggers();
-  Logger.log('All permissions are in place: Sheets, Drive, Mail, outside requests and triggers.');
+  Logger.log('All permissions are in place: Sheets, Mail and triggers.');
 }
 
 /** Run once from the editor: tabs, a token for the app, and the Sunday trigger. */
@@ -346,7 +241,6 @@ function firstTimeSetup() {
   if (!props.getProperty('TOKEN')) props.setProperty('TOKEN', (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 40));
   installTriggers();
   Logger.log('Micro Foods token (paste into the app): ' + props.getProperty('TOKEN'));
-  if (!props.getProperty('GEMINI_API_KEY')) Logger.log('Now add GEMINI_API_KEY in Project Settings > Script properties.');
 }
 
 function installTriggers() {
@@ -428,6 +322,10 @@ function weeklyReport() {
   var block = lines.map(function (l) { return [l, '', '', '']; }).concat([['day', 'kcal', 'protein_g', 'day_type']]).concat(s.byDay).concat([['', '', '', '']]);
   sh.insertRowsBefore(1, block.length);
   sh.getRange(1, 1, block.length, 4).setValues(block);
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Micro Foods: week to ' + s.end, lines.join('\n') + '\n\nSheet: ' + ss.getUrl());
+  try {
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Micro Foods: week to ' + s.end, lines.join('\n') + '\n\nSheet: ' + ss.getUrl());
+  } catch (err) {
+    Logger.log('Weekly report written to the tab, but not emailed: ' + err);  // e.g. the Gmail permission was not ticked
+  }
   return s;
 }

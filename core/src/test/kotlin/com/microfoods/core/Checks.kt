@@ -51,7 +51,7 @@ object Checks {
             }
         }
         check("no dish carries frying oil as eaten (fat above 50 g per 100 g), except fats themselves") {
-            for (f in db.foods.filter { it.group != "addon" && it.id != "peanuts" }) yes(f.per100.fat <= 50, "${f.id}: fat ${f.per100.fat}")
+            for (f in db.foods.filter { it.group != "addon" && it.id !in listOf("peanuts", "peanut_butter") }) yes(f.per100.fat <= 50, "${f.id}: fat ${f.per100.fat}")
         }
         check("every food can be portioned and every unit weight is sensible") {
             for (f in db.foods) {
@@ -83,13 +83,23 @@ object Checks {
             yes(db.search("").size == 20, "empty query should list 20")
             yes(db.search("zzzz").isEmpty(), "nonsense should find nothing")
         }
-        check("the list sent to the model has ids, names and allowed units") {
-            val l = db.listForModel()
-            eq(l.size, db.foods.size)
-            val chap = l.first { it["id"] == "chapati" }
-            eq(chap["units"], listOf("piece", "g"))
-            @Suppress("UNCHECKED_CAST") val dalUnits = l.first { it["id"] == "dal" }["units"] as List<String>
-            yes("katori" in dalUnits && "bowl" in dalUnits, "dal units $dalUnits")
+        check("the list sent to the model has one short line per food: id|name|other names") {
+            val lines = db.promptLines().lines()
+            eq(lines.size, db.foods.size)
+            eq(lines.first { it.startsWith("chapati|") }, "chapati|Chapati|poli, roti, phulka, chapathi")
+            yes(lines.all { it.count { c -> c == '|' } in 1..2 }, "a line with extra |")
+            yes(db.promptLines().length < 45_000, "list too long for every photo: ${db.promptLines().length}")
+        }
+        check("everyday names find the new foods; your recent foods come first") {
+            eq(db.search("puran poli").first().id, "asc467", "puran poli")
+            eq(db.search("kaju").first().id, "cashews", "kaju")
+            eq(db.search("chole").first().id, "chickpeas", "chole")
+            eq(db.search("dal").first().id, "dal", "dal")
+            eq(db.search("amba").first().id, "mango", "amba")
+            eq(db.exact("Varan")?.id, "dal"); eq(db.exact("bhakri"), null)
+            val recent = db.search("dal", prefer = listOf("moong_dal")).take(2).map { it.id }
+            eq(recent.first(), "dal", "an exact name still wins over a recent food")
+            eq(db.search("", prefer = listOf("matki", "chai")).take(2).map { it.id }, listOf("matki", "chai"))
         }
 
         // ---------- portions ----------
@@ -144,36 +154,78 @@ object Checks {
             eq(Days.suggestSlot(LocalTime.of(1, 0)), "Late")
         }
 
-        // ---------- analysis ----------
-        val sample = """{"ok":true,"model":"gemini-3.8-flash","note":"home lunch","photo_url":"https://drive.google.com/x",
-            "items":[
-             {"food_id":"chapati","seen_as":"Chapati","qty":3,"unit":"pcs","est_grams":105,"confidence":0.9},
-             {"food_id":"bhindi","seen_as":"Bhendi bhaji","qty":1,"unit":"katori","est_grams":130,"confidence":0.7},
-             {"food_id":"ghee","seen_as":"Ghee on chapati","qty":3,"unit":"tsp","est_grams":13,"confidence":0.5,"addon_for":"Chapati"},
-             {"food_id":"UNKNOWN","seen_as":"Pickle","qty":1,"unit":"tsp","est_grams":8,"confidence":0.4},
-             {"food_id":"dal","seen_as":"Dal","qty":0,"unit":"katori","est_grams":0,"confidence":0.2}
-            ]}"""
-        check("analysis: known foods match, unknown stays unmatched, zero quantities are dropped") {
-            val a = Analysis.parse(sample, db)
-            eq(a.model, "gemini-3.8-flash"); eq(a.items.size, 4)
+        // ---------- Gemini: request, reply, meaning ----------
+        val sample = """{"items":[
+             {"food_id":"chapati","name":"Chapati","qty":3,"unit":"pcs","grams":105,"confidence":0.9,"kcal_100g":300,"protein_100g":9,"carbs_100g":45,"fat_100g":9},
+             {"food_id":"bhindi","name":"Bhendi bhaji","qty":1,"unit":"katori","grams":130,"confidence":0.7,"kcal_100g":110,"protein_100g":2,"carbs_100g":8,"fat_100g":8},
+             {"food_id":"ghee","name":"Ghee on chapati","qty":3,"unit":"tsp","grams":13,"confidence":0.5,"addon_for":"Chapati","kcal_100g":900,"protein_100g":0,"carbs_100g":0,"fat_100g":100},
+             {"food_id":"NONE","name":"Pickle","qty":1,"unit":"tsp","grams":8,"confidence":0.4,"kcal_100g":0,"protein_100g":0,"carbs_100g":0,"fat_100g":0},
+             {"food_id":"NONE","name":"Thalipeeth","qty":2,"unit":"piece","grams":140,"confidence":0.6,"kcal_100g":250,"protein_100g":8,"carbs_100g":35,"fat_100g":9,"fibre_100g":5},
+             {"food_id":"dal","name":"Dal","qty":0,"unit":"katori","grams":0,"confidence":0.2,"kcal_100g":60,"protein_100g":4,"carbs_100g":8,"fat_100g":1}
+            ],"note":"home lunch"}"""
+        check("meal answer: list foods match, a dish not in the list keeps the AI's per-100 g estimate, zero counts are dropped") {
+            val a = Gemini.parseMeal(sample, db)
+            eq(a.note, "home lunch"); eq(a.items.size, 5)
             eq(a.items[0].foodId, "chapati"); eq(a.items[0].unit, "piece"); near(a.items[0].aiGrams, 105.0)
+            eq(a.items[0].estimate, null, "a list food must not carry the AI's own values")
             eq(a.items[2].addonFor, "Chapati")
-            eq(a.items[3].foodId, null); eq(a.items[3].seenAs, "Pickle")
-            eq(a.photoUrl, "https://drive.google.com/x")
+            eq(a.items[3].foodId, null); eq(a.items[3].seenAs, "Pickle"); eq(a.items[3].estimate, null); eq(a.items[3].kind(db), DraftItem.KIND_NONE)
+            eq(a.items[4].kind(db), DraftItem.KIND_ESTIMATE); near(a.items[4].estimate?.kcal, 250.0)
         }
-        check("analysis: an error reply raises the script's message") {
-            val r = runCatching { Analysis.parse("""{"ok":false,"error":"quota exhausted"}""", db) }
-            yes(r.isFailure && r.exceptionOrNull()!!.message == "quota exhausted", "got ${r.exceptionOrNull()?.message}")
+        check("meal answer: confidence clamped, unknown id falls back to an exact name, odd units become grams") {
+            val a = Gemini.parseMeal("""```json
+                {"items":[{"food_id":"pizza_xl","name":"Varan","qty":1,"unit":"katori","grams":150,"confidence":7,"kcal_100g":60},
+                          {"food_id":"NONE","name":"Sol kadhi","qty":1,"unit":"handful","grams":180,"confidence":0.5,"kcal_100g":70,"protein_100g":1,"carbs_100g":5,"fat_100g":5}]}
+                ```""", db)
+            eq(a.items[0].foodId, "dal"); near(a.items[0].confidence, 1.0)
+            eq(a.items[1].unit, "g"); near(a.items[1].qty, 180.0)
         }
-        check("analysis: confidence is clamped to 0..1 and a food id not on the list is unmatched") {
-            val a = Analysis.parse("""{"items":[{"food_id":"pizza","seen_as":"Pizza","qty":1,"unit":"piece","confidence":7}]}""", db)
-            eq(a.items[0].foodId, null); near(a.items[0].confidence, 1.0)
+        check("request: Gemini 3 asks for low thinking, 2.5 turns thinking off, the photo and schema go along") {
+            val r3 = Json.parseObj(Json.write(Gemini.request("gemini-3.8-flash", "p", "QUJD", "image/jpeg", Gemini.mealSchema(), true)))
+            val g3 = r3.obj("generationConfig")!!
+            eq(g3.obj("thinkingConfig")?.str("thinkingLevel"), "low"); eq(g3.str("responseMimeType"), "application/json")
+            eq(g3.obj("responseSchema")?.str("type"), "OBJECT")
+            val parts = r3.objs("contents").first().objs("parts")
+            eq(parts.size, 2); eq(parts[1].obj("inlineData")?.str("data"), "QUJD")
+            val g25 = Json.parseObj(Json.write(Gemini.request("gemini-2.5-flash", "p", null, "image/jpeg", null, true))).obj("generationConfig")!!
+            eq(g25.obj("thinkingConfig")?.int("thinkingBudget"), 0); eq(g25.obj("responseSchema"), null)
+            eq(g3.dbl("temperature"), null, "Gemini 3 keeps its default temperature"); near(g25.dbl("temperature"), 0.2)
+            eq(Gemini.url("gemini-3.8-flash"), "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
+            eq(Gemini.modelsToTry("gemini-3.5-flash"), listOf("gemini-3.5-flash", "gemini-3.8-flash", "gemini-2.5-flash"))
+        }
+        check("the meal prompt carries the hint and the whole food list") {
+            val pr = Gemini.mealPrompt(db, "ghee roti, 2 katori varan", true)
+            yes(pr.contains("ghee roti, 2 katori varan"), "hint"); yes(pr.contains("chapati|Chapati"), "list")
+            yes(pr.contains("NONE"), "NONE rule"); yes(!Gemini.mealPrompt(db, "", false).contains("HINT"), "no hint line")
+        }
+        check("reply: the answer text is read and thinking parts are skipped") {
+            val body = """{"candidates":[{"content":{"role":"model","parts":[{"text":"let me look","thought":true},{"text":"{\"items\":[]}"}]},"finishReason":"STOP"}]}"""
+            val r = Gemini.parseReply(200, body)
+            eq(r.error, null); eq(r.text, "{\"items\":[]}")
+        }
+        check("reply: errors become plain words, and say whether another model is worth trying") {
+            val bad = Gemini.parseReply(400, """{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}""").error!!
+            yes(bad.keyProblem && !bad.tryNextModel, "bad key"); yes(bad.friendly().contains("key"), bad.friendly())
+            val quota = Gemini.parseReply(429, """{"error":{"code":429,"message":"You exceeded your current quota","status":"RESOURCE_EXHAUSTED"}}""").error!!
+            yes(quota.tryNextModel && !quota.keyProblem, "quota"); yes(quota.friendly().contains("free limit"), quota.friendly())
+            yes(Gemini.parseReply(404, """{"error":{"code":404,"message":"models/x is not found","status":"NOT_FOUND"}}""").error!!.tryNextModel, "404")
+            val blocked = Gemini.parseReply(200, """{"promptFeedback":{"blockReason":"SAFETY"}}""").error!!
+            yes(blocked.friendly().contains("declined"), blocked.friendly())
+            yes(Gemini.parseReply(502, "<html>Bad gateway</html>").error != null, "html")
+            yes(Gemini.parseReply(200, """{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[]}}]}""").error!!.friendly().contains("MAX_TOKENS"), "empty")
+            yes(Gemini.ApiError(-1, "", "timeout").friendly().contains("internet"), "offline")
+        }
+        check("label scan: per-100 g values and serving size; anything else is rejected") {
+            val l = Gemini.parseLabel("""{"name":"MuscleBlaze Raw Whey","serving_g":33,"kcal_100g":378,"protein_100g":75.8,"carbs_100g":6,"fat_100g":6,"fibre_100g":0}""")!!
+            eq(l.name, "MuscleBlaze Raw Whey"); near(l.servingG, 33.0); near(l.per100.protein, 75.8)
+            eq(Gemini.parseLabel("""{"name":"NOT_A_LABEL","kcal_100g":0,"protein_100g":0,"carbs_100g":0,"fat_100g":0}"""), null)
+            eq(Gemini.parseLabel("""{"name":"x","kcal_100g":5000,"protein_100g":0,"carbs_100g":0,"fat_100g":0}"""), null)
         }
         check("test mode: the photo-only estimate is attached per food") {
-            val withHint = Analysis.parse(sample, db)
-            val noHint = Analysis.parse("""{"items":[{"food_id":"chapati","seen_as":"Roti","qty":2,"unit":"piece","est_grams":70},
-                {"food_id":"bhindi","seen_as":"Okra","qty":1,"unit":"bowl","est_grams":160}]}""", db)
-            val merged = Analysis.withNoHint(withHint, noHint)
+            val withHint = Gemini.parseMeal(sample, db)
+            val noHint = Gemini.parseMeal("""{"items":[{"food_id":"chapati","name":"Roti","qty":2,"unit":"piece","grams":70,"confidence":0.8,"kcal_100g":300},
+                {"food_id":"bhindi","name":"Okra","qty":1,"unit":"bowl","grams":160,"confidence":0.8,"kcal_100g":100}]}""", db)
+            val merged = Gemini.withNoHint(withHint, noHint)
             near(merged.items[0].aiGramsNoHint, 70.0); near(merged.items[1].aiGramsNoHint, 160.0)
             eq(merged.items[2].aiGramsNoHint, null)
         }
@@ -192,30 +244,69 @@ object Checks {
             near(d.copy(unit = "g", qty = 100.0).stepped(+1.0).qty, 110.0)
         }
         check("confirm: grams, nutrients, day and the AI's own estimates all land on the item") {
-            val a = Analysis.parse(sample, db)
+            val a = Gemini.parseMeal(sample, db)
             val at = ist(2026, 11, 14, 14, 10)
             var n = 0
-            val meal = Meal.confirm(a.items, db, p0, at, "Lunch", " ghee roti ", null, a.photoUrl, a.model, false, 0,
+            val meal = Meal.confirm(a.items, db, p0, at, "Lunch", " ghee roti ", null, null, "gemini-3.8-flash", false, 0,
                 mealId = "m1", newId = { "r${++n}" })
-            eq(meal.day, "2026-11-14"); eq(meal.hint, "ghee roti"); eq(meal.items.size, 4)
+            eq(meal.day, "2026-11-14"); eq(meal.hint, "ghee roti"); eq(meal.items.size, 5)
             val chap = meal.items[0]
             near(chap.grams, 108.0); near(chap.n.kcal, 218.5, 0.1); near(chap.aiUnitGrams, 108.0); eq(chap.rowId, "r1")
             val bh = meal.items[1]
             near(bh.grams, 105.0, what = "bhindi katori 150 ml x 0.7")
             near(meal.items[2].grams, 13.65, 0.01, "ghee 3 tsp")
-            eq(meal.items[3].foodId, null); near(meal.items[3].grams, 8.0); eq(meal.unmatched, 1)
-            val expected = 218.5 + 110.808 * 1.05 + 878 * 0.1365
-            near(meal.total.kcal, expected, 0.2, "meal kcal, unmatched excluded")
+            eq(meal.items[3].foodId, null); near(meal.items[3].grams, 8.0); eq(meal.unmatched, 1); near(meal.items[3].n.kcal, 0.0)
+            val th = meal.items[4]
+            eq(th.kind, DraftItem.KIND_ESTIMATE); eq(th.source, "AI estimate"); near(th.grams, 140.0); near(th.n.kcal, 350.0); near(th.n.protein, 11.2)
+            eq(meal.estimated, 1)
+            val expected = 218.5 + 110.808 * 1.05 + 878 * 0.1365 + 350.0
+            near(meal.total.kcal, expected, 0.2, "meal kcal: estimate counted, unmatched adds nothing")
+        }
+        check("an AI-estimate item scales with the count, and typed grams win") {
+            val d = Gemini.parseMeal(sample, db).items[4]
+            near(d.copy(qty = 3.0).grams(db, p0), 210.0); eq(d.gramsSource(db, p0), "model")
+            near(d.copy(manualGrams = 100.0).nutrients(db, p0)?.kcal, 250.0)
+            near(d.copy(unit = "g", qty = 90.0).grams(db, p0), 90.0)
+        }
+        check("quick add: your totals are kept as typed, no grams; an empty one is dropped") {
+            val q = DraftItem.quick("Office thali", Nutrients(850.0, 28.0, 100.0, 35.0, 8.0))
+            val meal = Meal.confirm(listOf(q, DraftItem.quick("", Nutrients())), db, p0, ist(2026, 11, 14, 13, 0), "Lunch", "", null, null, "", false, 0)
+            eq(meal.items.size, 1); eq(meal.items[0].kind, DraftItem.KIND_QUICK); near(meal.total.kcal, 850.0); near(meal.items[0].grams, 0.0)
+            eq(meal.sheetRows("v", "a", "t")[0]["food_id"], "QUICK_ADD"); eq(meal.sheetRows("v", "a", "t")[0]["source"], "Quick add")
+            eq(meal.summary(), "Office thali")
+        }
+        check("logging for an earlier day uses that date") {
+            val d = listOf(DraftItem(foodId = "poha", seenAs = "Poha", qty = 1.0, unit = "katori"))
+            eq(Meal.confirm(d, db, p0, ist(2026, 11, 14, 9, 0), "Breakfast", "", null, null, "", false, 0, day = LocalDate.of(2026, 11, 12)).day, "2026-11-12")
         }
         check("confirm: a zero-gram line is dropped") {
             val d = listOf(DraftItem(foodId = "dal", seenAs = "Dal", qty = 0.0, unit = "katori"))
             eq(Meal.confirm(d, db, p0, 0L, "Lunch", "", null, null, "", false, 0).items.size, 0)
         }
         check("sheet rows carry exactly the Log columns, in order") {
-            val a = Analysis.parse(sample, db)
+            val a = Gemini.parseMeal(sample, db)
             val meal = Meal.confirm(a.items, db, p0, ist(2026, 11, 14, 14, 10), "Lunch", "", null, null, "m", false, 0)
             for (r in meal.sheetRows("2026.11a", "0.1.0", "2026-11-14 14:10")) eq(r.keys.toList(), Meal.LOG_COLUMNS)
             eq(meal.sheetRows("v", "a", "t")[3]["food_id"], "UNMATCHED")
+            eq(meal.sheetRows("v", "a", "t")[4]["food_id"], "AI_ESTIMATE")
+        }
+        check("edit: a logged meal goes back to the draft card and confirms to the same numbers") {
+            val a = Gemini.parseMeal(sample, db)
+            val meal = Meal.confirm(a.items, db, p0, ist(2026, 11, 14, 14, 10), "Lunch", "", null, null, "m", false, 0)
+            val again = Meal.confirm(meal.items.map { it.toDraft(keepAi = true) }, db, p0, meal.loggedAt, meal.slot, meal.hint, null, null, "m", false, 0)
+            near(again.total.kcal, meal.total.kcal, 0.01); eq(again.items.map { it.itemId }, meal.items.map { it.itemId })
+            eq(again.items.map { it.aiGrams }, meal.items.map { it.aiGrams })
+        }
+        check("favourite: saved from a meal, logs again with the same food and amounts, no AI fields") {
+            val a = Gemini.parseMeal(sample, db)
+            val meal = Meal.confirm(a.items, db, p0, ist(2026, 11, 14, 14, 10), "Lunch", "", null, null, "m", false, 0)
+            val fav = Favourite.of(meal, "Usual lunch")
+            val back = Favourite.fromMap(Json.parseObj(Json.write(fav.toMap())))
+            eq(back.name, "Usual lunch"); eq(back.items.size, meal.items.size)
+            val again = Meal.confirm(back.items, db, p0, ist(2026, 11, 15, 13, 0), "Lunch", "", null, null, "", false, 0)
+            near(again.total.kcal, meal.total.kcal, 0.01); yes(again.items.all { it.aiGrams == null && it.aiFoodId == null }, "AI fields")
+            yes(again.items.map { it.rowId }.intersect(meal.items.map { it.rowId }.toSet()).isEmpty(), "new row ids")
+            eq(back.items[4].unit, "g", "an estimate logs again by grams")
         }
 
         // ---------- accuracy ----------
@@ -275,14 +366,51 @@ object Checks {
 
         // ---------- stored data ----------
         check("app data survives a save and load unchanged") {
-            val a = Analysis.parse(sample, db)
+            val a = Gemini.parseMeal(sample, db)
             val meal = Meal.confirm(a.items, db, p0, ist(2026, 11, 14, 14, 10), "Lunch", "ghee roti", "/p/1.jpg", null, "m", true, 1)
             val data = AppData(
-                Settings("https://script.google.com/macros/s/x/exec", "t".repeat(32), Portions(160.0, mapOf("chapati" to 40.0)), true),
+                Settings("https://script.google.com/macros/s/x/exec", "t".repeat(32), Portions(160.0, mapOf("chapati" to 40.0)), true,
+                    geminiKeyEnc = "abc==", model = "gemini-3.5-flash"),
                 listOf(meal), listOf(DayNote("2026-11-14", "Gym", 84.6)),
                 listOf(Food.fromLabel("whey", "MuscleBlaze whey", Nutrients(390.0, 75.0, 10.0, 5.0, 0.0), scoopG = 35.0)),
+                listOf(Favourite.of(meal, "Lunch")), mapOf("r1" to "deleted"), SyncInfo(5L, false, "no internet"), listOf("chapati"),
             )
             eq(AppData.parse(data.toJson()), data)
+        }
+        check("data saved by the first version still loads") {
+            val v1 = """{"v":1,"settings":{"endpoint":"https://x","token":"tttttttttttttttttttt","test_mode":false},
+                "meals":[{"meal_id":"m1","logged_at":1,"day":"2026-11-20","slot":"Lunch","hint":"","synced":true,
+                  "items":[{"row_id":"r1","item_id":"i1","food_id":"chapati","name":"Chapati","source":"INDB ASC096","qty":2,"unit":"piece",
+                    "grams":72,"grams_source":"units","kcal":145.7,"protein_g":5,"carbs_g":20,"fat_g":5,"fibre_g":2,"per100":[202.3,7,28,7,3],"confidence":0.9,"status":"active"},
+                    {"row_id":"r2","item_id":"i2","name":"Pickle","source":"","qty":1,"unit":"tsp","grams":8,"kcal":0,"protein_g":0,"carbs_g":0,"fat_g":0,"fibre_g":0,"confidence":0.4}]}],
+                "days":[],"custom_foods":[]}"""
+            val d = AppData.parse(v1)
+            eq(d.meals.size, 1); eq(d.meals[0].items[0].kind, DraftItem.KIND_FOOD); eq(d.meals[0].items[1].kind, DraftItem.KIND_NONE)
+            eq(d.settings.model, Gemini.MODELS.first()); eq(d.settings.hasGeminiKey, false); eq(d.favourites, emptyList<Favourite>())
+            near(d.totalOn("2026-11-20").kcal, 145.7)
+        }
+        check("edit or delete after sending marks the old rows in the Sheet; before sending, nothing to mark") {
+            val m = Meal("m1", 0L, "d", "Lunch", "", listOf(item("chapati", 108.0, 0.0, null)))
+            val sent = AppData().addMeal(m).markSynced(listOf("m1"))
+            val edited = sent.replaceMeal(sent.meal("m1")!!, m.copy(items = listOf(item("chapati", 72.0, 0.0, null))))
+            eq(edited.pendingStatus, mapOf("rchapati108.0" to "replaced")); eq(edited.pendingMeals.size, 1)
+            eq(sent.deleteMeal(sent.meal("m1")!!).pendingStatus, mapOf("rchapati108.0" to "deleted"))
+            val notSent = AppData().addMeal(m)
+            eq(notSent.deleteMeal(m).pendingStatus, emptyMap<String, String>()); eq(notSent.deleteMeal(m).meals.size, 0)
+            eq(edited.markStatusSynced(listOf("rchapati108.0")).pendingStatus, emptyMap<String, String>())
+        }
+        check("a meal edited or deleted while it was being sent: the rows that went out get marked") {
+            val m = Meal("m1", 0L, "d", "Lunch", "", listOf(item("chapati", 108.0, 0.0, null)))
+            val m2 = Meal("m2", 0L, "d", "Dinner", "", listOf(item("dal", 150.0, 0.0, null)))
+            val start = AppData().addMeal(m).addMeal(m2)
+            val sent = mapOf("m1" to setOf("rchapati108.0"), "m2" to setOf("rdal150.0"))
+            // while sending: m1 edited (new rows), m2 deleted
+            val during = start.replaceMeal(m, m.copy(items = listOf(item("chapati", 72.0, 0.0, null)))).deleteMeal(m2)
+            val after = during.markSent(sent)
+            eq(after.pendingMeals.map { it.mealId }, listOf("m1"), "the edited meal still needs sending")
+            eq(after.pendingStatus, mapOf("rchapati108.0" to "replaced", "rdal150.0" to "deleted"))
+            val plain = start.markSent(sent)
+            eq(plain.pendingMeals.size, 0); eq(plain.pendingStatus, emptyMap<String, String>())
         }
         check("pending meals: saved first, marked sent once, marking twice is harmless") {
             val m = Meal("m1", 0L, "d", "Lunch", "", emptyList())
@@ -308,6 +436,32 @@ object Checks {
             val w = Food.fromLabel("whey", "Whey", Nutrients(390.0, 75.0, 10.0, 5.0, 0.0), scoopG = 35.0)
             near(Units.grams(w, 1.0, "scoop", p0), 35.0); near(w.nutrientsFor(35.0).protein, 26.25)
             eq(w.unitChoices(), listOf("scoop", "g"))
+        }
+        check("week stats: averages over logged days only, gym vs rest, weight change") {
+            fun quick(day: String, kcal: Double, protein: Double, slot: String = "Lunch") =
+                Meal.confirm(listOf(DraftItem.quick("Food $kcal", Nutrients(kcal, protein, 0.0, 0.0, 0.0))), db, p0, 0L, slot, "", null, null, "", false, 0,
+                    day = LocalDate.parse(day))
+            val data = AppData()
+                .addMeal(quick("2026-11-23", 1200.0, 90.0)).addMeal(quick("2026-11-23", 800.0, 60.0, "Dinner"))
+                .addMeal(quick("2026-11-24", 2500.0, 120.0))
+                .setDay("2026-11-23", dayType = "Gym", weightKg = 84.6).setDay("2026-11-24", dayType = "Rest").setDay("2026-11-25", weightKg = 84.2)
+            val st = Stats.range(data, LocalDate.of(2026, 11, 23), LocalDate.of(2026, 11, 25))
+            eq(st.days.size, 3); eq(st.loggedDays, 2); near(st.avg?.kcal, 2250.0); near(st.avg?.protein, 135.0)
+            near(st.gymAvgKcal, 2000.0); near(st.restAvgKcal, 2500.0); eq(st.kcalOnTarget, 1); eq(st.proteinOnTarget, 0)
+            near(st.weightChange, -0.4, 0.001); near(st.proteinBySlot["Dinner"], 30.0)
+            eq(st.topKcal.first().first, "Food 2500.0")
+            eq(data.weightOnOrBefore("2026-11-24"), "2026-11-23" to 84.6)
+        }
+        check("CSV export: one row per food, commas quoted; the Claude prompt carries targets and the data") {
+            val meal = Meal.confirm(listOf(DraftItem.quick("Thali, restaurant", Nutrients(900.0, 30.0, 110.0, 35.0, 9.0))), db, p0, ist(2026, 11, 23, 13, 5),
+                "Lunch", "", null, null, "", false, 0)
+            val data = AppData().addMeal(meal).setDay("2026-11-23", dayType = "Gym")
+            val csv = Export.csv(data, LocalDate.of(2026, 11, 23), LocalDate.of(2026, 11, 23)) { "13:05" }
+            val lines = csv.trim().lines()
+            eq(lines[0], Export.CSV_COLUMNS.joinToString(",")); eq(lines.size, 2)
+            eq(lines[1], "2026-11-23,Gym,,Lunch,13:05,\"Thali, restaurant\",1,serving,,900,30,110,35,9,Quick add,1")
+            val pr = Export.claudePrompt(data, LocalDate.of(2026, 11, 23), LocalDate.of(2026, 11, 29)) { "13:05" }
+            yes(pr.contains("2300 kcal and 175 g protein"), "targets"); yes(pr.contains("1 of 7 days"), "coverage"); yes(pr.contains(lines[1]), "data")
         }
         check("JSON: quotes, newlines and unicode survive") {
             val s = "katori \"vati\"\nघी ₹"

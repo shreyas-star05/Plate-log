@@ -7,17 +7,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.microfoods.app.ui.CaptureScreen
+import com.microfoods.app.ui.DiaryScreen
 import com.microfoods.app.ui.DraftScreen
+import com.microfoods.app.ui.FoodsScreen
 import com.microfoods.app.ui.PlateTheme
 import com.microfoods.app.ui.SettingsScreen
-import com.microfoods.app.ui.TodayScreen
+import com.microfoods.app.ui.WeekScreen
 
 class MainActivity : ComponentActivity() {
-    private val vm: AppVm by viewModels()
+    val vm: AppVm by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,24 +28,31 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (vm.data.value.pendingMeals.isNotEmpty() || vm.data.value.pendingDays.isNotEmpty()) vm.syncNow(quiet = true)
+        val d = vm.data.value
+        if (d.pendingMeals.isNotEmpty() || d.pendingDays.isNotEmpty() || d.pendingStatus.isNotEmpty()) vm.syncNow(quiet = true)
+        // the diary follows the clock when you come back the next morning
+        if (vm.flow == Flow.NONE && vm.day.isBefore(vm.today()) && vm.tab == Tab.DIARY) vm.day = vm.today()
     }
 }
 
 @Composable
 fun App(vm: AppVm) {
     val data by vm.data.collectAsState()
-    BackHandler(enabled = vm.screen != Screen.TODAY) {
-        when (vm.screen) {
-            Screen.CAPTURE, Screen.DRAFT -> vm.cancelDraft()
-            else -> vm.screen = Screen.TODAY
+    BackHandler(enabled = vm.flow != Flow.NONE || vm.tab != Tab.DIARY) {
+        when {
+            vm.flow == Flow.DRAFT -> vm.backToCapture()
+            vm.flow == Flow.CAPTURE -> vm.cancelDraft()
+            else -> vm.tab = Tab.DIARY
         }
     }
-    LaunchedEffect(Unit) { if (!data.settings.connected && !data.settings.demo && data.meals.isEmpty()) vm.message = "Start in Settings: add your Sheet link and token, or type demo to try the app." }
-    when (vm.screen) {
-        Screen.TODAY -> TodayScreen(vm, data)
-        Screen.CAPTURE -> CaptureScreen(vm)
-        Screen.DRAFT -> DraftScreen(vm, data)
-        Screen.SETTINGS -> SettingsScreen(vm, data)
+    when (vm.flow) {
+        Flow.CAPTURE -> CaptureScreen(vm, data)
+        Flow.DRAFT -> DraftScreen(vm, data)
+        Flow.NONE -> when (vm.tab) {
+            Tab.DIARY -> DiaryScreen(vm, data)
+            Tab.WEEK -> WeekScreen(vm, data)
+            Tab.FOODS -> FoodsScreen(vm, data)
+            Tab.SETTINGS -> SettingsScreen(vm, data)
+        }
     }
 }

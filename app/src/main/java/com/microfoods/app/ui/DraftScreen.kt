@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,9 +24,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -39,7 +38,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,17 +65,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.microfoods.app.AppVm
 import com.microfoods.app.Photos
+import com.microfoods.app.Tab
 import com.microfoods.core.AppData
 import com.microfoods.core.Days
 import com.microfoods.core.DraftItem
 import com.microfoods.core.FoodDb
 import com.microfoods.core.Nutrients
 import com.microfoods.core.Portions
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.microfoods.core.Units
+import java.time.format.DateTimeFormatter
 
 /** Marker for "add a new line" in the food picker. */
 private const val NEW_LINE = "\u0000new"
@@ -90,31 +91,45 @@ fun DraftScreen(vm: AppVm, data: AppData) {
     val p = data.settings.portions
     val test = data.settings.testMode
     var pickerFor by remember { mutableStateOf<String?>(null) }
+    var quickOpen by remember { mutableStateOf(false) }
+    var delOpen by remember { mutableStateOf(false) }
     val thumb = remember(d.photoFile) { Photos.thumb(d.photoFile, 240)?.asImageBitmap() }
     val total = Nutrients.sum(d.items.mapNotNull { it.nutrients(db, p) })
+    val editing = d.editing != null
+    LaunchedEffect(d.quickOpen) { if (d.quickOpen) { quickOpen = true; vm.quickShown() } }
 
     Scaffold(
         containerColor = Paper,
         topBar = {
             TopAppBar(
-                title = { Text("Check the meal") },
-                navigationIcon = { IconButton(onClick = vm::cancelDraft) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = {
+                    Column {
+                        Text(if (editing) "Edit meal" else "Check the meal")
+                        d.forDay?.let { Hint(it.format(DateTimeFormatter.ofPattern("EEE d MMM"))) }
+                    }
+                },
+                navigationIcon = { IconButton(onClick = vm::backToCapture) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = { if (editing) IconButton(onClick = { delOpen = true }, modifier = Modifier.testTag("delete-meal")) { Icon(Icons.Filled.DeleteOutline, "Delete meal", tint = Chilli) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Paper),
             )
         },
         snackbarHost = { SnackbarHost(host, Modifier.imePadding()) },
         bottomBar = {
             Surface(shadowElevation = 8.dp, color = Color.White) {
-                Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${fmt0(total.kcal)} kcal  ·  ${fmt1(total.protein)} g protein", fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("meal-total"))
-                        val unmatched = d.items.count { it.foodId == null }
-                        if (unmatched > 0) Text("$unmatched item(s) without a food match count as 0", color = Chilli, style = MaterialTheme.typography.bodySmall)
+                        val none = d.items.count { it.kind(db) == DraftItem.KIND_NONE }
+                        val est = d.items.count { it.kind(db) == DraftItem.KIND_ESTIMATE }
+                        when {
+                            none > 0 -> Hint("$none item(s) have no values and count as 0: tap to pick a food", Chilli)
+                            est > 0 -> Hint("$est item(s) use the AI's own estimate (not in the food list)", Amber)
+                        }
                     }
                     Button(
                         onClick = vm::confirm, enabled = !d.loading && d.items.isNotEmpty(),
                         modifier = Modifier.testTag("confirm"), colors = ButtonDefaults.buttonColors(containerColor = Leaf),
-                    ) { Text("Confirm") }
+                    ) { Text(if (editing) "Save changes" else "Confirm") }
                 }
             }
         },
@@ -132,7 +147,8 @@ fun DraftScreen(vm: AppVm, data: AppData) {
                     }
                     Column(Modifier.weight(1f)) {
                         if (d.hint.isNotBlank()) Text("“${d.hint}”", style = MaterialTheme.typography.bodyMedium)
-                        if (d.model.isNotBlank()) Text("Read by ${d.model}. Nutrients come from the food list.", color = Quiet, style = MaterialTheme.typography.bodySmall)
+                        if (d.model.isNotBlank() && d.model != "demo") Hint("Read by ${d.model}. Values come from the food list.", Quiet)
+                        if (d.model == "demo") Hint("Demo answer (Gemini key 'demo').", Quiet)
                     }
                 }
             }
@@ -145,17 +161,18 @@ fun DraftScreen(vm: AppVm, data: AppData) {
                 Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(28.dp), color = Leaf)
                     Spacer(Modifier.width(12.dp))
-                    Text(if (test) "Identifying (twice, for the accuracy test)..." else "Identifying the food...")
+                    Text(if (test && d.photoFile != null && d.hint.isNotBlank()) "Reading the meal (twice, for the accuracy test)..." else "Reading the meal...")
                 }
             }
             d.error?.let { e ->
                 item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFBE9E5))) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFBE9E5)), modifier = Modifier.testTag("draft-error")) {
                         Column(Modifier.padding(14.dp)) {
-                            Text("Could not identify the food: $e", color = Chilli)
+                            Text(e, color = Chilli)
                             Row {
-                                TextButton(onClick = vm::analyse) { Text("Try again") }
-                                TextButton(onClick = { pickerFor = NEW_LINE }) { Text("Add foods myself") }
+                                if (d.needsKey) TextButton(onClick = { vm.cancelDraft(); vm.tab = Tab.SETTINGS }) { Text("Open Settings") }
+                                else if (d.photoFile != null || d.hint.isNotBlank()) TextButton(onClick = vm::analyse, modifier = Modifier.testTag("retry")) { Text("Try again") }
+                                TextButton(onClick = { pickerFor = NEW_LINE }) { Text("Pick foods") }
                             }
                         }
                     }
@@ -165,17 +182,29 @@ fun DraftScreen(vm: AppVm, data: AppData) {
                 ItemCard(i, item, db, p, vm, test, onPick = { pickerFor = item.key })
             }
             if (!d.loading) item {
-                OutlinedButton(onClick = { pickerFor = NEW_LINE }, modifier = Modifier.fillMaxWidth().testTag("add-item")) {
-                    Icon(Icons.Filled.Add, null); Text("  Add a food")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = { pickerFor = NEW_LINE }, modifier = Modifier.weight(1f).testTag("add-item")) {
+                        Icon(Icons.Filled.Add, null); Text(" Add a food")
+                    }
+                    OutlinedButton(onClick = { quickOpen = true }, modifier = Modifier.weight(1f).testTag("add-quick")) {
+                        Icon(Icons.Filled.Bolt, null); Text(" Quick add")
+                    }
                 }
             }
         }
     }
 
     pickerFor?.let { target ->
-        FoodPicker(db, onDismiss = { pickerFor = null }) { food ->
+        FoodPicker(db, data.recentFoods, onDismiss = { pickerFor = null }, onQuick = { pickerFor = null; quickOpen = true }) { food ->
             vm.pickFood(if (target == NEW_LINE) null else target, food)
             pickerFor = null
+        }
+    }
+    if (quickOpen) QuickAddDialog(onDismiss = { quickOpen = false }) { name, n -> vm.addQuick(name, n); quickOpen = false }
+    if (delOpen) d.editing?.let { m ->
+        ConfirmDialog("Delete this meal?", "${m.slot}, ${fmt0(m.total.kcal)} kcal. It is also marked deleted in your Sheet.", "Delete", onDismiss = { delOpen = false }) {
+            delOpen = false
+            vm.deleteMeal(m)
         }
     }
 }
@@ -183,40 +212,60 @@ fun DraftScreen(vm: AppVm, data: AppData) {
 @Composable
 private fun ItemCard(i: Int, item: DraftItem, db: FoodDb, p: Portions, vm: AppVm, test: Boolean, onPick: () -> Unit) {
     val food = db.byId(item.foodId)
+    val kind = item.kind(db)
     val grams = item.grams(db, p)
     val n = item.nutrients(db, p)
+    var editQuick by remember { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth().testTag("item-$i")) {
         Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).clickable(onClick = onPick).testTag("item-name-$i")) {
-                    if (food != null) {
-                        Text(food.name, fontWeight = FontWeight.SemiBold)
-                        if (!item.seenAs.equals(food.name, ignoreCase = true)) Text("seen as ${item.seenAs}", color = Quiet, style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        Text(item.seenAs, fontWeight = FontWeight.SemiBold)
-                        Text("No match in your food list. Tap to pick one.", color = Chilli, style = MaterialTheme.typography.bodySmall)
+                Column(Modifier.weight(1f).clickable { if (kind == DraftItem.KIND_QUICK) editQuick = true else onPick() }.testTag("item-name-$i")) {
+                    when (kind) {
+                        DraftItem.KIND_FOOD -> {
+                            Text(food!!.name, fontWeight = FontWeight.SemiBold)
+                            if (item.seenAs.isNotBlank() && !item.seenAs.equals(food.name, ignoreCase = true)) Hint("seen as ${item.seenAs}")
+                        }
+                        DraftItem.KIND_ESTIMATE -> {
+                            Text(item.seenAs, fontWeight = FontWeight.SemiBold)
+                            Hint("Not in the food list: AI estimate (${fmt0(item.estimate?.kcal)} kcal per 100 g). Tap to pick a food instead.", Amber)
+                        }
+                        DraftItem.KIND_QUICK -> {
+                            Text(item.seenAs, fontWeight = FontWeight.SemiBold)
+                            Hint("Quick add: your totals. Tap to change.")
+                        }
+                        else -> {
+                            Text(item.seenAs, fontWeight = FontWeight.SemiBold)
+                            Hint("No values: tap to pick a food.", Chilli)
+                        }
                     }
-                    item.addonFor?.let { Text("on $it (from your hint)", color = Quiet, style = MaterialTheme.typography.bodySmall) }
+                    item.addonFor?.let { Hint("on $it (from your hint)") }
                 }
-                ConfidenceDots(item.confidence)
+                if (item.aiQty != null) ConfidenceDots(item.confidence)
                 IconButton(onClick = { vm.removeItem(item.key) }, modifier = Modifier.testTag("delete-$i")) { Icon(Icons.Filled.Delete, "Remove", tint = Quiet) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (kind == DraftItem.KIND_QUICK) {
+                Text("${fmt0(n?.kcal)} kcal · ${fmt1(n?.protein)} g protein", Modifier.padding(end = 8.dp), color = Quiet)
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton(onClick = { vm.updateItem(item.key) { it.stepped(-1.0) } }, modifier = Modifier.size(36.dp).testTag("minus-$i")) { Icon(Icons.Filled.Remove, "Less") }
-                Text(qtyText(item.qty), Modifier.width(52.dp).testTag("qty-$i"), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(qtyText(item.qty), Modifier.width(52.dp).testTag("qty-$i"), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                 FilledTonalIconButton(onClick = { vm.updateItem(item.key) { it.stepped(+1.0) } }, modifier = Modifier.size(36.dp).testTag("plus-$i")) { Icon(Icons.Filled.Add, "More") }
                 Spacer(Modifier.width(8.dp))
-                UnitMenu(i, item, food?.unitChoices() ?: listOf("g")) { u -> vm.updateItem(item.key) { it.copy(unit = u, qty = if (u == "g") (grams ?: 100.0).let { g -> Math.round(g).toDouble() } else 1.0, manualGrams = null) } }
+                val choices = food?.unitChoices() ?: listOfNotNull(item.aiUnit?.let(Units::normalize), "g").distinct()
+                UnitMenu(i, item, choices) { u ->
+                    vm.updateItem(item.key) {
+                        it.copy(unit = u, qty = if (u == "g") Math.round(grams ?: 100.0).toDouble() else if (u == it.aiUnit) (it.aiQty ?: 1.0) else 1.0, manualGrams = null)
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 8.dp)) {
                     Text("${fmt0(grams)} g", fontWeight = FontWeight.Medium)
                     Text(if (n != null) "${fmt0(n.kcal)} kcal · ${fmt1(n.protein)} g P" else "no values", color = Quiet, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            if (item.gramsSource(db, p) == "model") {
-                Text("No weight for '${item.unit}' on this food: using the AI's ${fmt0(item.aiGrams)} g. Pick another unit to fix.", color = Chilli, style = MaterialTheme.typography.bodySmall)
+            if (kind == DraftItem.KIND_FOOD && item.gramsSource(db, p) == "model") {
+                Hint("No weight for '${item.unit}' on this food: using the AI's ${fmt0(grams)} g. Pick another unit to fix.", Chilli)
             }
-            if (test) {
+            if (test && kind != DraftItem.KIND_QUICK) {
                 var text by remember(item.key) { mutableStateOf(item.weighedG?.let { qtyText(it) } ?: "") }
                 OutlinedTextField(
                     value = text,
@@ -231,6 +280,12 @@ private fun ItemCard(i: Int, item: DraftItem, db: FoodDb, p: Portions, vm: AppVm
             }
         }
     }
+    if (editQuick) {
+        QuickAddDialog(initialName = item.seenAs, initial = item.fixed, onDismiss = { editQuick = false }) { name, nn ->
+            vm.updateItem(item.key) { it.copy(seenAs = name, fixed = nn) }
+            editQuick = false
+        }
+    }
 }
 
 @Composable
@@ -239,39 +294,7 @@ private fun UnitMenu(i: Int, item: DraftItem, choices: List<String>, onPick: (St
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.testTag("unit-$i")) { Text(item.unit) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            choices.forEach { u -> DropdownMenuItem(text = { Text(u) }, onClick = { open = false; onPick(u) }) }
+            choices.forEach { u -> DropdownMenuItem(text = { Text(u) }, onClick = { open = false; onPick(u) }, modifier = Modifier.testTag("unit-$i-$u")) }
         }
     }
-}
-
-@Composable
-fun FoodPicker(db: FoodDb, onDismiss: () -> Unit, onPick: (com.microfoods.core.Food) -> Unit) {
-    var q by remember { mutableStateOf("") }
-    val results = remember(q, db.foods.size) { db.search(q, 40) }
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focus = LocalFocusManager.current
-    fun close() { focus.clearFocus(); keyboard?.hide() }
-    AlertDialog(
-        onDismissRequest = { close(); onDismiss() },
-        confirmButton = { TextButton(onClick = { close(); onDismiss() }) { Text("Close") } },
-        title = { Text("Pick a food") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    q, { q = it }, singleLine = true, placeholder = { Text("bhendi, varan, poli...") },
-                    modifier = Modifier.fillMaxWidth().testTag("food-search"),
-                )
-                Spacer(Modifier.height(8.dp))
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(results, key = { it.id }) { f ->
-                        Column(Modifier.fillMaxWidth().clickable { close(); onPick(f) }.padding(vertical = 10.dp).testTag("food-${f.id}")) {
-                            Text(f.name, fontWeight = FontWeight.Medium)
-                            Text("${fmt0(f.per100.kcal)} kcal · ${fmt1(f.per100.protein)} g P per 100 g · ${f.source}", color = Quiet, style = MaterialTheme.typography.bodySmall)
-                        }
-                        HorizontalDivider()
-                    }
-                }
-            }
-        },
-    )
 }
