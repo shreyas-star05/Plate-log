@@ -32,6 +32,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,23 +78,32 @@ fun PlateTheme(content: @Composable () -> Unit) {
     )
 }
 
+private val LocalMessages = staticCompositionLocalOf<SnackbarHostState?> { null }
+
 /**
- * Shows the view model's messages as snackbars. Keyed on Unit, so clearing the message cannot cancel the
- * snackbar that is showing it (that bug hid every message in build 4, including the connection test result).
+ * One message line for the whole app, above every screen. It must outlive screen changes: a message set while
+ * the screen changes (Confirm -> diary) was lost when each screen had its own (0.2 test run 1). Keyed on Unit, so
+ * clearing the message cannot cancel the snackbar showing it (that bug hid every message in build 4).
  */
 @Composable
-fun rememberMessages(vm: AppVm): SnackbarHostState {
+fun MessageHost(vm: AppVm, content: @Composable () -> Unit) {
     val host = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
+        var showing: Job? = null
         snapshotFlow { vm.message }.collect { m ->
             if (m != null) {
-                vm.message = null   // taken now, so it is not shown again on the next screen
-                host.showSnackbar(m, withDismissAction = true)
+                vm.message = null
+                showing?.cancel()   // the newest message replaces the one on screen
+                showing = launch { host.showSnackbar(m, withDismissAction = true) }
             }
         }
     }
-    return host
+    CompositionLocalProvider(LocalMessages provides host) { content() }
 }
+
+/** The app-wide message line, for a screen's Scaffold. */
+@Composable
+fun rememberMessages(@Suppress("UNUSED_PARAMETER") vm: AppVm): SnackbarHostState = LocalMessages.current ?: remember { SnackbarHostState() }
 
 fun fmt0(x: Double?): String = if (x == null) "-" else "%,d".format(Math.round(x))
 fun fmt1(x: Double?): String = if (x == null) "-" else "%.1f".format(x)
@@ -139,13 +152,10 @@ fun TargetBar(label: String, value: Double, target: Double, unit: String, modifi
     }
 }
 
-/** Three dots for the model's confidence. */
+/** Shown only when the AI was unsure of a line: the one worth a second look. */
 @Composable
-fun ConfidenceDots(c: Double) {
-    val n = when { c >= 0.75 -> 3; c >= 0.5 -> 2; c > 0 -> 1; else -> 0 }
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        repeat(3) { i -> Text(if (i < n) "●" else "○", color = if (n <= 1) Chilli else Leaf, style = MaterialTheme.typography.labelSmall) }
-    }
+fun UnsureTag(c: Double) {
+    if (c < 0.5) Text("AI unsure", color = Chilli, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 4.dp))
 }
 
 @Composable

@@ -13,6 +13,7 @@ import com.microfoods.app.ui.CaptureScreen
 import com.microfoods.app.ui.DiaryScreen
 import com.microfoods.app.ui.DraftScreen
 import com.microfoods.app.ui.FoodsScreen
+import com.microfoods.app.ui.MessageHost
 import com.microfoods.app.ui.PlateTheme
 import com.microfoods.app.ui.SettingsScreen
 import com.microfoods.app.ui.WeekScreen
@@ -45,14 +46,16 @@ fun App(vm: AppVm) {
             else -> vm.tab = Tab.DIARY
         }
     }
-    when (vm.flow) {
-        Flow.CAPTURE -> CaptureScreen(vm, data)
-        Flow.DRAFT -> DraftScreen(vm, data)
-        Flow.NONE -> when (vm.tab) {
-            Tab.DIARY -> DiaryScreen(vm, data)
-            Tab.WEEK -> WeekScreen(vm, data)
-            Tab.FOODS -> FoodsScreen(vm, data)
-            Tab.SETTINGS -> SettingsScreen(vm, data)
+    MessageHost(vm) {
+        when (vm.flow) {
+            Flow.CAPTURE -> CaptureScreen(vm, data)
+            Flow.DRAFT -> DraftScreen(vm, data)
+            Flow.NONE -> when (vm.tab) {
+                Tab.DIARY -> DiaryScreen(vm, data)
+                Tab.WEEK -> WeekScreen(vm, data)
+                Tab.FOODS -> FoodsScreen(vm, data)
+                Tab.SETTINGS -> SettingsScreen(vm, data)
+            }
         }
     }
 }

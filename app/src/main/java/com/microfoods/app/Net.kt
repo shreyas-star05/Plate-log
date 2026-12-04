@@ -134,15 +134,14 @@ class Backend(private val s: Settings) {
         if (s.demo) return Demo.sheet(body)
         if (!ready(s)) throw IOException("Add your Sheet link and token in Settings first.")
         val payload = Json.write(body + ("token" to s.token))
-        var (code, text) = try {
-            httpPost(s.endpoint, payload, emptyMap(), 60_000)
-        } catch (e: IOException) {
-            throw IOException("No internet connection, or Google could not be reached.", e)
-        }
+        // Google's script servers now and then sit on a request for a minute or more. Every action is safe to
+        // repeat (rows carry their own ids), so a slow answer is tried once more before giving up.
+        var (code, text) = withRetry { httpPost(s.endpoint, payload, emptyMap(), 45_000) }
         var hops = 0
         // Apps Script answers a POST with a redirect to the result, which must be fetched with GET
         while (code in 300..399 && hops < 5 && text.isNotEmpty()) {
-            val r = try { httpGet(text, 60_000) } catch (e: IOException) { throw IOException("No internet connection, or Google could not be reached.", e) }
+            val url = text
+            val r = withRetry { httpGet(url, 45_000) }
             code = r.first; text = r.second
             hops++
         }
@@ -150,6 +149,20 @@ class Backend(private val s: Settings) {
         if (code !in 200..299) throw IOException("The Sheet answered with error $code. Try again in a minute.")
         if (!text.trimStart().startsWith("{")) throw IOException("The Sheet link did not answer with data. In Apps Script: Deploy > Manage deployments, 'Who has access' must be 'Anyone'.")
         return text
+    }
+
+    private fun <T> withRetry(call: () -> T): T {
+        var last: IOException? = null
+        repeat(2) {
+            try {
+                return call()
+            } catch (e: SocketTimeoutException) {
+                last = e
+            } catch (e: IOException) {
+                throw IOException("No internet connection, or Google could not be reached.", e)
+            }
+        }
+        throw IOException("The Sheet took too long to answer (Google's script servers are sometimes slow). Your meals are safe on the phone and will be sent later.", last)
     }
 
     fun callObj(body: Map<String, Any?>): JMap {

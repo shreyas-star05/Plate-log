@@ -240,7 +240,7 @@ private fun ItemCard(i: Int, item: DraftItem, db: FoodDb, p: Portions, vm: AppVm
                     }
                     item.addonFor?.let { Hint("on $it (from your hint)") }
                 }
-                if (item.aiQty != null) ConfidenceDots(item.confidence)
+                if (item.aiQty != null) UnsureTag(item.confidence)
                 IconButton(onClick = { vm.removeItem(item.key) }, modifier = Modifier.testTag("delete-$i")) { Icon(Icons.Filled.Delete, "Remove", tint = Quiet) }
             }
             if (kind == DraftItem.KIND_QUICK) {

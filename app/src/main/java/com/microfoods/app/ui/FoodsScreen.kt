@@ -102,7 +102,7 @@ fun FoodsScreen(vm: AppVm, data: AppData) {
                     Button(
                         onClick = { val f = Photos.newFile(ctx); pending = f; camera.launch(Photos.uriFor(ctx, f)) },
                         enabled = !vm.labelBusy, colors = ButtonDefaults.buttonColors(containerColor = Leaf), modifier = Modifier.weight(1f).testTag("scan-label"),
-                    ) { Icon(Icons.Filled.CameraAlt, null); Text(" Scan label") }
+                    ) { Icon(Icons.Filled.CameraAlt, null); Text(" Scan") }
                     OutlinedButton(
                         onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         enabled = !vm.labelBusy, modifier = Modifier.weight(1f).testTag("scan-gallery"),
@@ -208,8 +208,11 @@ private fun LabelFormCard(vm: AppVm, form: LabelForm) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberField("Fat g", fat, "label-fat", Modifier.weight(1f)) { fat = it }
                 NumberField("Fibre g", fibre, "label-fibre", Modifier.weight(1f)) { fibre = it }
-                NumberField("1 scoop g", scoop, "label-scoop", Modifier.weight(1f)) { scoop = it }
-                NumberField("1 piece g", piece, "label-piece", Modifier.weight(1f)) { piece = it }
+                Spacer(Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberField("Scoop or serving, g", scoop, "label-scoop", Modifier.weight(1f)) { scoop = it }
+                NumberField("One piece, g", piece, "label-piece", Modifier.weight(1f)) { piece = it }
             }
             val n = kcal.toDoubleOrNull()?.let { k -> Nutrients(k, protein.toDoubleOrNull() ?: 0.0, carbs.toDoubleOrNull() ?: 0.0, fat.toDoubleOrNull() ?: 0.0, fibre.toDoubleOrNull() ?: 0.0) }
             if (n != null && n.kcal > 0) {

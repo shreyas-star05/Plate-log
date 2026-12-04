@@ -377,8 +377,8 @@ class UiFlowTest {
         tag("quick-kcal").performTextInput("500"); hideKeyboard()
         tag("quick-add").performClick(); settle()
         tag("confirm").performClick()
-        waitText("Not sent yet")
-        waitTag("sync-now")
+        // no pop-up for a background send that failed: the diary says what is waiting
+        waitTag("sync-now", 60_000)
         shot("17-waiting-offline")
         assertEquals(1, vm.data.value.pendingMeals.size)
 

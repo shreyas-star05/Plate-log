@@ -335,7 +335,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             syncing = false
             val o = r.getOrNull()
             if (o?.oldScript == true) scriptVersion = 1
-            if (!quiet || r.isFailure) message = r.fold(
+            if (!quiet) message = r.fold(
                 { if (it.oldScript) "Meals sent. Edits and deletes will reach the Sheet after you update its script (Settings)." else "Everything is in the Sheet." },
                 { "Not sent yet: ${it.message}" },
             )
