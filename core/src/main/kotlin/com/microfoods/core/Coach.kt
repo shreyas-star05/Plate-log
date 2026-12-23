@@ -12,7 +12,10 @@ data class MicroReport(val lines: List<MicroLine>, val days: Int, /** Share of t
 /** A food in a normal portion: what the app suggests eating next. */
 data class Portion(val food: Food, val qty: Double, val unit: String, val grams: Double) {
     val n: Nutrients get() = food.nutrientsFor(grams)
-    fun text(): String = if (unit == "g") "${fmtQty(qty)} g ${food.name}" else "${fmtQty(qty)} $unit ${food.name}"
+    fun text(): String {
+        val name = food.name.replace(Regex("\\s*\\([^)]*\\)"), "")
+        return if (unit == "piece") "${fmtQty(qty)} ${name.replaceFirstChar { it.lowercase() }}" else "${fmtQty(qty)} $unit ${name.replaceFirstChar { it.lowercase() }}"
+    }
     fun toDraft() = DraftItem(foodId = food.id, seenAs = food.name, qty = qty, unit = unit, confidence = 1.0)
 }
 

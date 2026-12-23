@@ -131,6 +131,12 @@ object Body {
         return (Math.round(raw / 50) * 50).toInt()
     }
 
+    /**
+     * True when the worked-out burn is below what a body of this size uses just sitting around (1.2 x BMR): that means
+     * meals were not logged, not that you burn little, so the app must not advise eating even less.
+     */
+    fun looksUnderlogged(maintenance: Int, weight: Double, bmr: Double?): Boolean = maintenance < 1.2 * (bmr ?: (21.5 * weight))
+
     /** Weeks to the goal at the present rate; null if the weight is not moving towards it. */
     fun weeksToGoal(weight: Double, goal: Double, kgPerWeek: Double): Double? {
         val left = goal - weight

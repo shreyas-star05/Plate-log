@@ -1,26 +1,33 @@
 # Micro Foods
 
-Photo of a meal in, nutrients out: a food diary on your phone, with a copy in your own Google Sheet if you want one.
-The AI (Gemini, called by the app with your own free key) only names the items and guesses portions; kcal and
-protein come from a food list on the phone. When a dish is not in the list, the app uses the AI's own estimate and
-marks it as one. You confirm every portion before anything is saved.
+Food first, body on the side: a food diary that takes a photo, your voice, a barcode or plain text, and a Body tab that
+needs one weigh-in a week and nothing else. Everything is on your phone, with a copy in your own Google Sheet if you want.
 
-Release **0.2**.
+The AI (Gemini, called by the app with your own free key) only names foods and reads pictures; kcal, protein, vitamins
+and minerals come from a food list on the phone. When a dish is not in the list, the app uses the AI's own estimate and
+marks it as one. You confirm everything before it is saved.
+
+Release **0.3**.
 
 ## What it does
 
-- **Log a meal** from a photo, a typed line ("3 chapati, 1 katori varan, ghee roti"), a favourite, a recent meal,
-  a quick add (just kcal and protein, for a restaurant thali), or by picking foods yourself.
-- **Check the meal** on one card: change counts with + and -, swap a food, change the unit, add or remove lines.
-- **Diary for any day**: ‹ › or tap the date. Log for an earlier day, edit or delete a meal, log it again, save it as
-  a favourite. Day type (Gym, Rest...) and weight per day.
-- **Week**: kcal and protein per day against your targets, gym vs rest days, protein by meal, the foods giving the
-  most kcal and protein, weight change. **Send to Claude** (or copy) sends the week with exact questions; **CSV file**
-  for anything else.
-- **Foods**: scan a packaged food's nutrition label (whey, oats, biscuits) and check the numbers; your foods and
-  favourite meals; look up any of the 899 foods.
-- **Settings**: Gemini key, Google Sheet, *Save and check connections* (says in plain words what works and what does
-  not), your katori and chapati sizes, targets, the accuracy test.
+- **Log a meal**: photo, **Speak**, **Barcode**, a typed line ("2 bhakri, 1 katori pithla": plain lines are read on the
+  phone, offline and without the AI), a favourite, your usual meals for that time of day, "same as the day before", or
+  quick add. Counts, units and foods can be changed on one card.
+- **Diary**: kcal ring, protein, carbs, fat and fibre against your targets, water in taps, supplements to tick, and
+  **What can I eat now?**: foods that fit the kcal left, protein first, vegetarian only on the days you set (Mon, Thu).
+- **Body**: share the Dr Trust app's result screen to Micro Foods (or pick a screenshot, or type it). Weight trend,
+  body composition against a month ago, **what you really burn** (from your own food and weight, needs 14 days), gym days,
+  progress photos that never leave the phone.
+- **Galaxy Watch**: steps, sleep, resting heart rate and workouts through Health Connect, read only. A gym workout of 15
+  minutes or more makes the day a gym day by itself.
+- **Week**: kcal and protein per day, top foods, vitamins and minerals against the Indian allowances with foods that fill
+  the gaps, water, steps and sleep. **Send to Claude** includes the food and the body numbers.
+- **Foods**: barcode (Open Food Facts), nutrition label, or **My recipe** (ingredients in, one food out); 931 foods.
+- **Outside the app**: a home screen widget (kcal and protein left, Log, Speak, water), long-press menu on the icon,
+  and reminders that stay silent when the meal is already logged.
+- **Settings**: Gemini key, Sheet, kitchen sizes, all targets, veg days, reminders, light or dark, backup and restore,
+  the accuracy test.
 
 Everything is saved on the phone first; the Sheet copy is sent when there is internet, and nothing is lost offline.
 
@@ -45,18 +52,16 @@ Everything is saved on the phone first; the Sheet copy is sent when there is int
 
 Want to look around first? Type `demo` as the Gemini key and as the Sheet link: the app answers with sample data.
 
-### Update the Sheet script (if you set it up with 0.1)
+### Update the Sheet script (from 0.1 or 0.2)
 
-The 0.1 script read photos itself and needed Drive and outside-request permissions; that is what failed with "You do
-not have permission to call UrlFetchApp.fetch". Version 2 needs neither, and it accepts edits and deletes from the app.
+Version 3 adds columns for water, body, watch, gym and supplements to the *Days* tab, and puts their averages in the
+Sunday report. Your own notes and columns there stay.
 
 1. Download `MicroFoods-sheet-script.zip` from the latest Release and open `Code.gs`.
 2. In your Sheet: *Extensions > Apps Script*, select everything in `Code.gs`, paste the new one, Save.
 3. *Deploy > Manage deployments >* pencil icon *> Version: New version > Deploy*. The link stays the same.
-4. If Google asks for permission, tick every box. You can delete the `GEMINI_API_KEY` script property; it is no
-   longer used.
 
-Until you update, meals still reach the Sheet; only edits and deletes wait (the app says so).
+Until you update, meals and weight still reach the Sheet. After it, the app sends the earlier days again by itself.
 
 ## The accuracy test
 
@@ -75,7 +80,7 @@ The *Calibration* tab in the Sheet holds the same numbers row by row.
 | Tab | What it holds |
 | --- | --- |
 | Log | One row per food item. `row_id` is made on the phone, so retries never duplicate. An edited meal's old rows are marked `replaced`, a deleted meal's `deleted`; totals count only `active` rows. `food_id` is `AI_ESTIMATE` for a dish not in the list and `QUICK_ADD` for typed totals. |
-| Days | Day type (Gym, Rest, Travel, Outside food, Festival) and weight, one row per date. |
+| Days | One row per date: day type, weight, water, body composition, waist, steps, sleep, resting heart rate, workout minutes, muscle groups, supplements. `notes` is yours. |
 | Daily totals | A `QUERY` over Log: kcal, protein, carbs, fat, fibre per day, with day type and the gap to target. |
 | Targets | 2,300 kcal and 175 g protein. Change them here and in the app. |
 | Calibration | Every weighed item: weighed vs confirmed vs AI grams, with errors and medians. |
@@ -83,7 +88,7 @@ The *Calibration* tab in the Sheet holds the same numbers row by row.
 
 ## Where the numbers come from
 
-`data/foods.json` (899 foods) is built by `tools/build_foods.py` from:
+`data/foods.json` (931 foods) is built by `tools/build_foods.py`, then `tools/add_local_dishes.py`, from:
 
 - the open [Indian Nutrient Databank](https://github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-) (recipes, per
   100 g): every recipe whose fat is 50 g per 100 g or less and whose kcal is within 15% of what its own protein,
@@ -94,9 +99,13 @@ The *Calibration* tab in the Sheet holds the same numbers row by row.
   breast, boiled chickpeas, everyday fruit (banana, apple, mango, papaya, watermelon, guava, grapes, pomegranate,
   orange) and salad vegetables. USDA carbs include fibre, so available carbs are stored, like INDB.
 
-Not in any of these: bhakri, misal, pithla, zunka, thalipeeth, vada pav, sol kadhi and more. For those the app uses the
-AI's own per-100 g estimate and marks the line "AI estimate" (in the Sheet: `food_id` = `AI_ESTIMATE`). Add packaged
-foods from their label in *Foods*.
+`tools/add_local_dishes.py` adds what those lack: 22 Maharashtrian dishes (bhakri, pithla, zunka, thalipeeth, misal, vada
+pav, sol kadhi, bharit, masale bhat...) worked out from raw ingredients and cooked weight, and basics such as plain paneer,
+tofu, whey, soya chunks and egg white. Their source reads "Recipe estimate" or "Typical": homes and brands differ, so
+scan or weigh your own where it matters. Daily allowances for vitamins and minerals: ICMR-NIN 2020, adult man.
+
+A dish that is still not in the list uses the AI's own per-100 g estimate, marked "AI estimate" (in the Sheet:
+`food_id` = `AI_ESTIMATE`). Barcodes come from [Open Food Facts](https://world.openfoodfacts.org), which people fill in.
 
 Katori weights per ml (rice 0.8, poha 0.55, bhaji 0.6 to 0.9, dal 1.0) are estimates until the accuracy test
 measures them. "Ghee roti" adds 1 tsp ghee per chapati unless your hint says otherwise ("half tsp ghee").
@@ -105,16 +114,17 @@ INDB states no licence, so this repo stays private.
 
 ## How it is tested
 
-- `core` (pure Kotlin): 55 checks: the food list (values, portions, search by Marathi and Hindi names), the 4 AM day
+- `core` (pure Kotlin): 72 checks: the food list (values, portions, search by Marathi and Hindi names), the 4 AM day
   boundary, Gemini requests and replies (errors in plain words, model fallback, label reading), AI estimates and quick
   adds, edit and delete bookkeeping (including a meal edited while it was being sent), favourites, week stats, the
   CSV and Claude export, the accuracy report, and loading data saved by 0.1. Expected numbers are worked out by hand.
-- `apps-script/test`: 15 tests run the script against in-memory fakes of Sheets and Mail: token, setup and formulas,
+- `apps-script/test`: 16 tests run the script against in-memory fakes of Sheets and Mail: token, setup and formulas,
   append without duplicates, older Sheets getting new columns, `set_status`, days, and the weekly report.
 - The emulator run (GitHub Actions) taps through every flow against `apps-script/test/server.js`: the real
   `Code.gs` on in-memory Sheets (answering through a redirect, like Google does) and a fake Gemini that refuses the
-  first meal with a quota error. It checks the Sheet's rows after each step and publishes screenshots as a
+  first meal with a quota error, plus a stand-in for Open Food Facts and real Health Connect records. It checks the Sheet's rows after each step and publishes screenshots as a
   *UI check* pre-release.
+  It then installs the shrunk release build over the test build and checks that it starts.
 - *Actions > Live check* calls your deployed script the way the app does.
 
 Build locally: `./gradlew :core:test :app:assembleRelease` and `node --test apps-script/test/run.js`.

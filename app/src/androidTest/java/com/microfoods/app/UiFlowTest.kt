@@ -375,7 +375,7 @@ class UiFlowTest {
         tag("tab-week").performClick(); settle()
         waitTag("week-summary")
         shot("15-week")
-        listTo("week-list", "copy-claude"); tag("copy-claude").performClick()
+        listTo("week-list", "copy-claude"); tag("copy-claude").performSemanticsAction(SemanticsActions.OnClick)
         waitText("Copied")
         val text = vm.claudeText(AppVm.mondayOf(today), today)
         assertTrue(text.contains("2300 kcal and 175 g protein"))

@@ -542,6 +542,8 @@ object Checks {
             eq(Body.suggestedTarget(1700, 84.0, 76.0), 1500, "never under 1,500")
             eq(Body.suggestedTarget(2550, 76.2, 76.0), 2550)
             near(Body.weeksToGoal(84.0, 76.0, -0.5), 16.0); eq(Body.weeksToGoal(84.0, 76.0, 0.3), null)
+            // 84 kg with a BMR of 1,750 uses at least 2,100 sitting around: less means unlogged meals
+            eq(Body.looksUnderlogged(2050, 84.0, 1750.0), true); eq(Body.looksUnderlogged(2550, 84.0, 1750.0), false); eq(Body.looksUnderlogged(2100, 84.0, null), true)
             // half-logged days do not count as eating little
             val half = a.copy(meals = a.meals.mapIndexed { i, m -> if (i < 20) quickMeal(LocalDate.parse(m.day), 400.0, 10.0) else m })
             val n = Body.energy(half, d0) as Energy.NotYet

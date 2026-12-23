@@ -280,6 +280,10 @@ private fun EnergyCard(vm: AppVm, data: AppData) {
                     Text("About ${fmt0(e.maintenance.toDouble())} kcal a day", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Hint("You ate ${fmt0(e.avgIntake.toDouble())} a day on ${e.loggedDays} logged days while your weight moved ${signed(e.kgPerWeek)} kg a week (${e.readings} weigh-ins, ${e.spanDays} days). Meals you did not log make this look lower than it is.")
                     val kg = Body.trend(Body.weights(data)).last().trend
+                    if (Body.looksUnderlogged(e.maintenance, kg, Body.latest(data, "bmr_kcal", today)?.second)) {
+                        Text("That is too low to be true for your size, so some meals are probably not logged. No target advice until it adds up.", color = Amber)
+                        return@Column
+                    }
                     Body.weeksToGoal(kg, s.goalWeight, e.kgPerWeek)?.takeIf { it > 0 }?.let { w ->
                         Text("At this rate you reach ${qtyText(s.goalWeight)} kg around ${today.plusDays((w * 7).toLong()).format(DateTimeFormatter.ofPattern("MMMM yyyy"))}.")
                     }
