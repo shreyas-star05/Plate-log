@@ -11,6 +11,9 @@
  * First time: run firstTimeSetup() from the editor (Run menu). It creates the tabs, the token and the Sunday
  * trigger, and prints the token. Updating from an older version: paste this file over the old one, Save, then
  * Deploy > Manage deployments > pencil > Version: New version > Deploy (the web app link stays the same).
+ *
+ * Asks for access to this one Sheet only, never your other files.
+ * @OnlyCurrentDoc
  */
 
 var VERSION = 3;
