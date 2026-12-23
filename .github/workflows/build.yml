@@ -51,10 +51,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Micro Foods 0.2 build ${{ github.run_number }}
+          name: Micro Foods 0.3 build ${{ github.run_number }}
           body: |
             MicroFoods.apk: install on your phone over the old one (your meals stay).
-            MicroFoods-sheet-script.zip: the Sheet script, version 2 (README: "Update the Sheet script").
+            MicroFoods-sheet-script.zip: the Sheet script, version 3 (README: "Update the Sheet script").
           files: |
             MicroFoods.apk
             MicroFoods-sheet-script.zip
@@ -79,7 +79,7 @@ jobs:
       - name: Build the app and its UI tests, and run Android lint
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --no-daemon
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug --no-daemon
           mkdir -p ui-out && cp app/build/lint.txt ui-out/lint.txt || true
           tail -5 ui-out/lint.txt || true
 

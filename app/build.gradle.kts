@@ -12,8 +12,8 @@ android {
         applicationId = "com.microfoods.app"
         minSdk = 30
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -94,6 +94,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // sends saved meals to the Sheet whenever the phone is back online
     implementation("androidx.work:work-runtime-ktx:2.10.1")
+    // watch data (steps, sleep, workouts) from Samsung Health
+    implementation("androidx.health.connect:connect-client:1.1.0")
+    // Google's barcode scanner screen: no camera permission needed
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

@@ -25,12 +25,24 @@ run d_favouriteOnAnEarlierDayAndWeight
 run e_labelScanAndWeek
 run f_offlineQueueCatchesUp
 run g_dataSurvivesRestart
+run h_typedMealWaterSupplementsAndSuggestions
+run i_barcodeAndRecipe
+run j_scaleScreenshotAndBodyTab
+run k_watchDataThroughHealthConnect
+run l_widgetReminderDarkAndBackup
 
 adb pull /sdcard/Android/data/com.microfoods.app/files/shots ui-out/
 adb shell run-as com.microfoods.app cat files/microfoods.json > ui-out/microfoods.json || true
 curl -s http://127.0.0.1:8080/debug/sheet > ui-out/sheet.json || true
 curl -s http://127.0.0.1:8080/debug/gemini > ui-out/gemini-requests.json || true
 kill $SERVER || true
+# the shrunk release build (what goes on the phone) installs over this one, starts, keeps the data and stays up
+adb install -r app/build/outputs/apk/release/app-release.apk | tee ui-out/release.txt
+adb shell am force-stop com.microfoods.app
+adb shell am start -W -n com.microfoods.app/.MainActivity --es go body | tee -a ui-out/release.txt
+sleep 8
+adb exec-out screencap -p > ui-out/shots/40-release-build.png || true
+adb shell pidof com.microfoods.app | tee ui-out/release-pid.txt
 adb logcat -d > ui-out/logcat.txt
 grep -E "FATAL EXCEPTION" -A12 ui-out/logcat.txt | grep -B2 -A10 "Process: com.microfoods.app" | head -80 > ui-out/crashes.txt
 grep -E "ANR in com.microfoods" -A6 ui-out/logcat.txt >> ui-out/crashes.txt
@@ -38,4 +50,5 @@ cat ui-out/crashes.txt
 grep -E "^(OK|FAILURES|Tests run)" ui-out/instrument.txt
 if grep -qE "FAILURES!!!|Process crashed|INSTRUMENTATION_FAILED|shortMsg=" ui-out/instrument.txt; then echo "UI FLOW FAILED"; exit 1; fi
 if [ -s ui-out/crashes.txt ]; then echo "APP CRASHED"; exit 1; fi
+if [ ! -s ui-out/release-pid.txt ]; then echo "RELEASE BUILD DID NOT STAY UP"; exit 1; fi
 echo "UI FLOW PASSED"

@@ -33,14 +33,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -56,8 +52,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.microfoods.app.AppVm
 import com.microfoods.core.AppData
+import com.microfoods.core.Coach
 import com.microfoods.core.RangeStats
 import com.microfoods.core.Stats
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 private val shortDay = DateTimeFormatter.ofPattern("d MMM")
@@ -74,7 +72,6 @@ fun WeekScreen(vm: AppVm, data: AppData) {
     val to = minOf(from.plusDays(6), today)
     val st = remember(data, from, to) { Stats.range(data, from, from.plusDays(6)) }
     val shown = remember(data, from, to) { Stats.range(data, from, to) }
-    var weightOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = Paper,
@@ -103,28 +100,13 @@ fun WeekScreen(vm: AppVm, data: AppData) {
                 DayBars("kcal per day", st.days.map { it.n.kcal }, s.kcalTarget, st.days.map { it.day.format(weekday).take(2) }, Leaf, "chart-kcal")
             }
             item {
-                DayBars("Protein g per day", st.days.map { it.n.protein }, s.proteinTarget, st.days.map { it.day.format(weekday).take(2) }, Color(0xFF3D6FA8), "chart-protein")
+                DayBars("Protein g per day", st.days.map { it.n.protein }, s.proteinTarget, st.days.map { it.day.format(weekday).take(2) }, Blue, "chart-protein")
             }
             if (shown.loggedDays > 0) item { DetailsCard(shown) }
+            item { MicroCard(vm, data, from, to) }
+            item { HabitsCard(data, from, to) }
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Weight", fontWeight = FontWeight.SemiBold)
-                        val readings = st.days.filter { it.weightKg != null }
-                        if (readings.isEmpty()) Hint("No weight this week. Step on the scale and add it: once a month is enough to see the trend.")
-                        readings.forEach { d -> Text("${d.day.format(shortDay)}: ${fmt1(d.weightKg)} kg") }
-                        val before = data.weightOnOrBefore(from.minusDays(1).toString())
-                        val last = readings.lastOrNull()?.weightKg
-                        if (before != null && last != null) {
-                            val ch = last - before.second
-                            Hint("${if (ch >= 0) "+" else ""}${fmt1(ch)} kg since ${java.time.LocalDate.parse(before.first).format(shortDay)} (${fmt1(before.second)} kg)")
-                        }
-                        TextButton(onClick = { weightOpen = true }, modifier = Modifier.testTag("week-weight")) { Text("Add today's weight") }
-                    }
-                }
-            }
-            item {
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFEEF4F0))) {
+                Card(colors = CardDefaults.cardColors(containerColor = TintLeaf)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Ask Claude about this week", fontWeight = FontWeight.SemiBold)
                         Hint("Sends your targets, these days' foods and a list of exact questions. Pick Claude in the share list, or copy and paste it into a chat.")
@@ -166,18 +148,58 @@ fun WeekScreen(vm: AppVm, data: AppData) {
             }
         }
     }
-    if (weightOpen) {
-        TextDialog("Weight today", "kg (Dr Trust scale)", data.dayNote(today.toString())?.weightKg?.let { fmt1(it) } ?: "", number = true, tag = "weight", onDismiss = { weightOpen = false }) { v ->
-            weightOpen = false
-            val kg = v.toDoubleOrNull()
-            if (kg == null || kg < 30 || kg > 250) vm.message = "Type your weight in kg, like 84.6." else vm.setWeight(today, kg)
+}
+
+/** Vitamins and minerals from the foods logged, against the Indian daily allowances. */
+@Composable
+private fun MicroCard(vm: AppVm, data: AppData, from: LocalDate, to: LocalDate) {
+    val r = remember(data.meals, from, to) { Coach.micros(data, vm.db, from, to) } ?: return
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.testTag("micros")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Vitamins and minerals", fontWeight = FontWeight.SemiBold)
+            Hint("Average per logged day, against ICMR-NIN 2020 allowances for a man.")
+            r.lines.forEach { l -> MacroBar(l.m.label, l.avg, l.m.target, l.m.unit) }
+            if (r.coverage < 0.95) Hint("Known for ${Math.round(r.coverage * 100)}% of your kcal: AI estimates, quick adds and packaged foods carry no vitamin data, so the real numbers are higher.", Amber)
+            val low = r.lines.filter { it.share < 0.7 }.sortedBy { it.share }.take(3)
+            if (low.isNotEmpty() && r.coverage >= 0.5) {
+                Text("Good sources of what is low", fontWeight = FontWeight.SemiBold)
+                low.forEach { l ->
+                    Text(
+                        "${l.m.label}: " + Coach.sources(l.m.key, data, vm.db).joinToString(", ") { (p, v) -> "${p.text()} (${Math.round(100 * v / l.m.target)}%)" },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Water, steps, sleep and weight in one line each, only where there is something to show. */
+@Composable
+private fun HabitsCard(data: AppData, from: LocalDate, to: LocalDate) {
+    val days = data.days.filter { it.day >= from.toString() && it.day <= to.toString() }
+    fun avg(xs: List<Double>) = if (xs.isEmpty()) null else xs.average()
+    val water = avg(days.filter { it.waterMl > 0 }.map { it.waterMl / 1000.0 })
+    val steps = avg(days.mapNotNull { it.watch["steps"] })
+    val sleep = avg(days.mapNotNull { it.watch["sleep_min"] })
+    val kg = days.filter { it.weightKg != null }.sortedBy { it.day }
+    val lines = listOfNotNull(
+        water?.let { "Water" to "${fmt1(it)} L a day" }, steps?.let { "Steps" to "${fmt0(it)} a day" },
+        sleep?.let { "Sleep" to "${(it / 60).toInt()} h ${(it % 60).toInt()} min a night" },
+        days.count { it.dayType == "Gym" }.takeIf { it > 0 }?.let { "Gym" to "$it of ${data.settings.gymTarget} days" },
+        kg.lastOrNull()?.let { "Weight" to "${fmt1(it.weightKg)} kg" + if (kg.size > 1) " (${"%+.1f".format(it.weightKg!! - kg.first().weightKg!!)})" else "" },
+    )
+    if (lines.isEmpty()) return
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth().testTag("habits")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            lines.forEach { (a, b) -> Row { Text(a, Modifier.weight(1f)); Text(b, color = Quiet) } }
         }
     }
 }
 
 @Composable
 private fun SummaryCard(st: RangeStats, kcalTarget: Double, proteinTarget: Double) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.testTag("week-summary")) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.testTag("week-summary")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("${st.loggedDays} of ${st.days.size} days logged", fontWeight = FontWeight.SemiBold)
             val avg = st.avg
@@ -194,7 +216,7 @@ private fun SummaryCard(st: RangeStats, kcalTarget: Double, proteinTarget: Doubl
 
 @Composable
 private fun DetailsCard(st: RangeStats) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (st.gymAvgKcal != null || st.restAvgKcal != null) {
                 Text("Gym vs rest days", fontWeight = FontWeight.SemiBold)
@@ -219,7 +241,7 @@ private fun DetailsCard(st: RangeStats) {
 /** Seven bars with a dashed target line. Days with nothing logged have no bar. */
 @Composable
 private fun DayBars(title: String, values: List<Double>, target: Double, labels: List<String>, color: Color, tag: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg)) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))

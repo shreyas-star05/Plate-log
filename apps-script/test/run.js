@@ -31,8 +31,8 @@ test('a wrong or missing token is refused before anything runs', () => {
 
 test('ping and the plain link say which version is deployed', () => {
   const env = makeEnv({ TOKEN: T });
-  assert.deepEqual(env.post({ token: T, action: 'ping' }), { ok: true, app: 'micro-foods', version: 2, sheet: 'Micro Foods' });
-  assert.equal(JSON.parse(env.ctx.doGet().s).version, 2);
+  assert.deepEqual(env.post({ token: T, action: 'ping' }), { ok: true, app: 'micro-foods', version: 3, sheet: 'Micro Foods' });
+  assert.equal(JSON.parse(env.ctx.doGet().s).version, 3);
 });
 
 test('the script no longer calls Gemini or Drive, so it needs no outside-request or Drive permission', () => {
@@ -54,7 +54,7 @@ test('setup makes every tab, headers, the day-type dropdown and formulas on the 
   assert.equal(env.post({ token: T, action: 'setup' }).ok, true);
   assert.deepEqual(Object.keys(env.sheets).sort(), ['Calibration', 'Daily totals', 'Days', 'Log', 'Targets', 'Weekly report']);
   assert.equal(env.sheets.Log.rows()[0].length, 31);
-  assert.deepEqual(Array.from(env.sheets.Days.rows()[0]), ['day', 'day_type', 'weight_kg', 'notes']);
+  assert.deepEqual(Array.from(env.sheets.Days.rows()[0]).slice(0, 5), ['day', 'day_type', 'weight_kg', 'notes', 'water_ml']);
   assert.deepEqual(Array.from(env.sheets.Days.validations['2,2'].list), ['Gym', 'Rest', 'Travel', 'Outside food', 'Festival']);
   assert.deepEqual(plain(env.sheets.Targets.rows()), [['target', 'per day'], ['kcal', 2300], ['protein_g', 175]]);
   const f = env.sheets['Daily totals'].formulas['1,1'];
@@ -117,6 +117,23 @@ test('days are inserted once and updated in place', () => {
   assert.deepEqual(plain(env.sheets.Days.rows().slice(1).map(r => r.slice(0, 3))), [['2026-11-14', 'Gym', 84.2], ['2026-11-15', 'Rest', '']]);
 });
 
+test('Days columns match the app; an older Days tab gets the new ones and keeps your notes', () => {
+  const kt = fs.readFileSync(path.join(ROOT, 'core/src/main/kotlin/com/microfoods/core/Body.kt'), 'utf8');
+  const body = [...kt.slice(kt.indexOf('val BODY'), kt.indexOf('val WATCH')).matchAll(/Metric\("([a-z_]+)"/g)].map(m => m[1]);
+  const env = makeEnv({ TOKEN: T });
+  assert.deepEqual(Array.from(vm.runInContext('DAYS_COLUMNS', env.ctx)),
+    ['day', 'day_type', 'weight_kg', 'notes', 'water_ml', ...body, 'steps', 'sleep_h', 'resting_hr', 'workout_min', 'trained', 'supplements']);
+  // a Days tab made by version 2, with a note of yours
+  const sh = env.ctx.SpreadsheetApp.getActive().insertSheet('Days');
+  sh.getRange(1, 1, 2, 4).setValues([['day', 'day_type', 'weight_kg', 'notes'], ['2026-12-20', 'Gym', 84.6, 'knee hurt']]);
+  env.post({ token: T, action: 'append', rows: [], days: [{ day: '2026-12-20', day_type: 'Gym', weight_kg: 84.2, water_ml: 2500, body_fat_pct: 24.1, steps: 9000 }] });
+  const get = k => sh.get(2, sh.rows()[0].indexOf(k) + 1);
+  assert.deepEqual([get('weight_kg'), get('notes'), get('water_ml'), get('body_fat_pct'), get('steps'), get('waist_cm')], [84.2, 'knee hurt', 2500, 24.1, 9000, '']);
+  // removed on the phone = blank here
+  env.post({ token: T, action: 'append', rows: [], days: [{ day: '2026-12-20', day_type: 'Gym' }] });
+  assert.deepEqual([get('weight_kg'), get('notes'), get('water_ml')], ['', 'knee hurt', '']);
+});
+
 test('weekly summary arithmetic: quick adds and AI estimates count, replaced and unmatched rows do not', () => {
   const { ctx } = makeEnv();
   const log = [
@@ -147,6 +164,9 @@ test('weekly summary arithmetic: quick adds and AI estimates count, replaced and
   assert.deepEqual(plain(s.topFoods), [['Chapati', 2500], ['Dal', 1100], ['Office thali', 300], ['Thalipeeth', 200]]);
   assert.equal(s.unmatched, 1); assert.equal(s.lowConfidence, 1);
   assert.equal(s.weightNow, 84.4); assert.equal(s.weightBefore, 85.0);
+  assert.equal(s.water, null, 'no water column in the rows');
+  const s2 = ctx.weekSummary_(log, [{ day: '2026-11-10', water_ml: 2000, steps: 6000, body_fat_pct: 24.5 }, { day: '2026-11-12', water_ml: 3000, steps: '' }, { day: '2026-11-01', water_ml: 9999 }], '2026-11-15', 2300, 175);
+  assert.deepEqual([s2.water, s2.steps, s2.sleep, s2.bodyFat], [2500, 6000, null, 24.5]);
 });
 
 test('weekly report writes a block to the tab and emails it; triggers are installed once', () => {

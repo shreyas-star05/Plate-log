@@ -5,6 +5,7 @@
 //  - /v1beta/models/  a fake Gemini that answers in Gemini's REST format, checks the key header and the request
 //                     shape, and refuses the first meal request on gemini-3.8-flash with 429 (quota) so the app's
 //                     fallback to the next model is tested.
+//  - /api/v2/product/ a fake Open Food Facts for barcode scans.
 // Debug: GET /debug/sheet (Log and Days tabs as JSON), GET /debug/gemini (requests received).
 // Run: node apps-script/test/server.js [port]
 'use strict';
@@ -51,7 +52,7 @@ function mealItems(prompt) {
     Object.assign({ food_id: 'dal', name: 'Varan', qty: 1, unit: 'katori', grams: photoOnly ? 140 : 160, confidence: 0.8 }, est(60, 4, 8, 1))
   ];
   if (hint.includes('ghee')) items.push(Object.assign({ food_id: 'ghee', name: 'Ghee on chapati', qty: 3, unit: 'tsp', grams: 13, confidence: 0.6, addon_for: 'Chapati' }, est(900, 0, 0, 100, 0)));
-  if (hint.includes('thalipeeth')) items.push(Object.assign({ food_id: 'NONE', name: 'Thalipeeth', qty: 1, unit: 'piece', grams: 90, confidence: 0.6 }, est(250, 8, 35, 9, 5)));
+  if (hint.includes('kharvas')) items.push(Object.assign({ food_id: 'NONE', name: 'Kharvas', qty: 1, unit: 'piece', grams: 90, confidence: 0.6 }, est(250, 8, 35, 9, 5)));
   return { items, note: photoOnly ? 'photo only' : 'home lunch' };
 }
 
@@ -66,7 +67,7 @@ function gemini(model, req, body, res) {
   const tc = gen.thinkingConfig;
   if (tc && model.startsWith('gemini-3') && !tc.thinkingLevel) return send(res, 400, geminiError(400, 'INVALID_ARGUMENT', 'Gemini 3 models take thinking_level'));
   if (tc && model.startsWith('gemini-2.5') && typeof tc.thinkingBudget !== 'number') return send(res, 400, geminiError(400, 'INVALID_ARGUMENT', 'thinking budget expected'));
-  const kind = /nutrition label/.test(prompt) ? 'label' : /FOOD LIST/.test(prompt) ? 'meal' : 'ping';
+  const kind = /body composition scale/.test(prompt) ? 'scale' : /home recipe/.test(prompt) ? 'recipe' : /nutrition label/.test(prompt) ? 'label' : /FOOD LIST/.test(prompt) ? 'meal' : 'ping';
   const image = parts.find(p => p.inlineData);
   geminiLog.push({ model, kind, image: !!image, imageBytes: image ? Buffer.from(image.inlineData.data, 'base64').length : 0, hint: (prompt.match(/HINT from the person[^:]*: (.*)/) || [])[1] || null, schema: !!gen.responseSchema });
   if (!['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'].includes(model)) return send(res, 404, geminiError(404, 'NOT_FOUND', `models/${model} is not found for API version v1beta`));
@@ -74,6 +75,8 @@ function gemini(model, req, body, res) {
     refusedOnce = true;
     return send(res, 429, geminiError(429, 'RESOURCE_EXHAUSTED', 'You exceeded your current quota, please check your plan and billing details.'));
   }
+  if (kind === 'scale') return send(res, 200, answer(model, { weight_kg: 82.35, body_fat_pct: 23.6, muscle_kg: 59.8, body_water_pct: 52.4, visceral_fat: 10.5, bmr_kcal: 1738, body_age: 31 }));
+  if (kind === 'recipe') return send(res, 200, answer(model, { name: 'Dudhi kofta', serving_g: 180, kcal_100g: 120, protein_100g: 4, carbs_100g: 10, fat_100g: 7, fibre_100g: 2 }));
   if (kind === 'label') return send(res, 200, answer(model, { name: 'MuscleBlaze Raw Whey', serving_g: 33, kcal_100g: 378, protein_100g: 75.8, carbs_100g: 6, fat_100g: 6, fibre_100g: 0 }));
   if (kind === 'meal') {
     if (!prompt.includes('chapati|Chapati')) return send(res, 400, geminiError(400, 'INVALID_ARGUMENT', 'food list missing'));
@@ -97,6 +100,13 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (url.pathname === '/exec' && req.method === 'GET') return send(res, 200, env.ctx.doGet().s);
+    // a stand-in for Open Food Facts: one known product, everything else unknown
+    const off = url.pathname.match(/^\/api\/v2\/product\/(\d+)\.json$/);
+    if (off) {
+      if (!/^MicroFoods\//.test(req.headers['user-agent'] || '')) return send(res, 403, { error: 'say who you are' });
+      if (off[1] !== '8901234567894') return send(res, 404, { status: 0, status_verbose: 'product not found' });
+      return send(res, 200, { status: 1, product: { product_name: 'Masala Oats', brands: 'Testbrand', serving_quantity: 40, nutriments: { 'energy-kcal_100g': 390, proteins_100g: 11, carbohydrates_100g: 62, fat_100g: 9, fiber_100g: 9 } } });
+    }
     const em = url.pathname.match(/^\/echo\/(.+)$/);
     if (em && results.has(em[1])) return send(res, 200, results.get(em[1]));
     if (url.pathname === '/debug/sheet') {

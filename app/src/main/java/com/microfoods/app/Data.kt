@@ -3,6 +3,8 @@ package com.microfoods.app
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Base64
 import androidx.core.content.FileProvider
@@ -30,6 +32,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
@@ -44,9 +47,11 @@ object Repo {
     lateinit var db: FoodDb
         private set
     private var file: File? = null
+    private var app: Context? = null
 
     fun init(ctx: Context) = synchronized(lock) {
         if (file != null) return@synchronized
+        app = ctx.applicationContext
         val f = File(ctx.filesDir, "microfoods.json")
         val data = runCatching { AppData.parse(if (f.exists()) f.readText() else null) }.getOrElse {
             // never lose a meal to a bad file: keep a copy before starting fresh
@@ -66,7 +71,20 @@ object Repo {
         tmp.writeText(next.toJson())
         if (!tmp.renameTo(f)) { f.writeText(next.toJson()); tmp.delete() }
         _state.value = next
+        app?.let(DayWidget::refresh)
         next
+    }
+
+    fun today(): LocalDate = Days.dayOf(System.currentTimeMillis(), _state.value.settings.portions.dayEndHour)
+
+    fun addWater(ml: Int, day: LocalDate = today()) =
+        update { d -> d.editDay(day.toString()) { it.copy(waterMl = (it.waterMl + ml).coerceIn(0, 15_000)) } }
+
+    /** Replaces everything with a restored backup, the food list included. */
+    fun replaceAll(next: AppData) = synchronized(lock) {
+        _state.value.customFoods.forEach { db.remove(it.id) }
+        next.customFoods.forEach(db::add)
+        update { next }
     }
 
     fun addFood(food: Food) = synchronized(lock) {
@@ -83,8 +101,8 @@ object Repo {
 /** Sample answers: Sheet link "demo" and Gemini key "demo" let you try the app with nothing set up. */
 object Demo {
     fun sheet(body: Map<String, Any?>): String = when (body["action"]) {
-        "ping" -> """{"ok":true,"app":"micro-foods","version":2,"sheet":"Demo"}"""
-        "append" -> """{"ok":true,"added":${(body["rows"] as? List<*>)?.size ?: 0},"skipped":0,"days":0,"version":2}"""
+        "ping" -> """{"ok":true,"app":"micro-foods","version":3,"sheet":"Demo"}"""
+        "append" -> """{"ok":true,"added":${(body["rows"] as? List<*>)?.size ?: 0},"skipped":0,"days":0,"version":3}"""
         "set_status" -> """{"ok":true,"updated":${(body["statuses"] as? Map<*, *>)?.size ?: 0},"missing":[]}"""
         else -> """{"ok":false,"error":"Unknown action: ${body["action"]}"}"""
     }
@@ -97,11 +115,12 @@ object Demo {
             """{"food_id":"dal","name":"Varan","qty":1,"unit":"katori","grams":${if (withHint) 160 else 140},"confidence":0.8,"kcal_100g":60,"protein_100g":4,"carbs_100g":8,"fat_100g":1}""",
         )
         if ("ghee" in h) items += """{"food_id":"ghee","name":"Ghee on chapati","qty":3,"unit":"tsp","grams":13,"confidence":0.6,"addon_for":"Chapati","kcal_100g":900,"protein_100g":0,"carbs_100g":0,"fat_100g":100}"""
-        if ("thalipeeth" in h) items += """{"food_id":"NONE","name":"Thalipeeth","qty":1,"unit":"piece","grams":90,"confidence":0.6,"kcal_100g":250,"protein_100g":8,"carbs_100g":35,"fat_100g":9,"fibre_100g":5}"""
+        if ("kharvas" in h) items += """{"food_id":"NONE","name":"Kharvas","qty":1,"unit":"piece","grams":90,"confidence":0.6,"kcal_100g":250,"protein_100g":8,"carbs_100g":35,"fat_100g":9,"fibre_100g":5}"""
         return """{"items":[${items.joinToString(",")}],"note":"Demo answer"}"""
     }
 
     const val LABEL = """{"name":"Demo whey","serving_g":33,"kcal_100g":378,"protein_100g":75.8,"carbs_100g":6,"fat_100g":6,"fibre_100g":0}"""
+    const val SCALE = """{"weight_kg":83.9,"body_fat_pct":24.3,"muscle_kg":60.2,"body_water_pct":52.1,"visceral_fat":11,"bmr_kcal":1748}"""
     const val PING = """{"ok":true}"""
 }
 
@@ -122,14 +141,30 @@ object Photos {
         if (bounds.outWidth <= 0) return null
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-        val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val raw = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val bmp = upright(path, raw)
         val scale = maxSide.toFloat() / maxOf(bmp.width, bmp.height)
         return if (scale < 1f) bmp.scale((bmp.width * scale).toInt(), (bmp.height * scale).toInt()) else bmp
     }
 
+    /** Phone cameras save portrait photos lying down with a "turn me" note, which re-saving would lose. */
+    private fun upright(path: String, bmp: Bitmap): Bitmap {
+        val turn = runCatching { ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }.getOrNull()
+        val deg = when (turn) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> return bmp
+        }
+        return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(deg) }, true)
+    }
+
+    /** Where progress photos live: the app's private folder, outside the gallery and outside backups. */
+    fun progressDir(ctx: Context): File = File(ctx.filesDir, "progress").apply { mkdirs() }
+
     /** Shrinks the photo in place to about 1280 px (roughly 150-250 KB), which is plenty to identify food. */
-    fun shrink(path: String) {
-        val bmp = decode(path, 1280) ?: return
+    fun shrink(path: String, maxSide: Int = 1280) {
+        val bmp = decode(path, maxSide) ?: return
         val out = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
         File(path).writeBytes(out.toByteArray())
@@ -171,12 +206,9 @@ object Sync {
                     val days = if (i == 0) Repo.state.value.pendingDays else emptyList()
                     if (batch.isEmpty() && days.isEmpty()) return@forEachIndexed
                     val rows = batch.flatMap { it.sheetRows(Repo.db.version, appVersion, stamp.format(Instant.ofEpochMilli(it.loggedAt))) }
-                    backend.callObj(mapOf(
-                        "action" to "append", "rows" to rows,
-                        "days" to days.map { mapOf("day" to it.day, "day_type" to it.dayType, "weight_kg" to it.weightKg) },
-                    ))
+                    val res = backend.callObj(mapOf("action" to "append", "rows" to rows, "days" to days.map { it.sheetRow() }))
                     val sent = batch.associate { m -> m.mealId to m.items.map { it.rowId }.toSet() }
-                    Repo.update { d -> d.markSent(sent).markDaysSynced(days.map { it.day }) }
+                    Repo.update { d -> d.onScriptVersion(res.int("version") ?: 1).markSent(sent).markDaysSent(days) }
                     sentMeals += batch.size
                 }
                 // edits and deletes of meals that were already in the Sheet

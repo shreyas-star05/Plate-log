@@ -1,5 +1,5 @@
 {
-"version":"2026.12b",
+"version":"2026.12c",
 "katori_default_ml":150.0,
 "foods":[
 {
@@ -10,7 +10,8 @@
 "roti",
 "phulka",
 "chapathi",
-"chapati"
+"chapati",
+"chapatis"
 ],
 "group":"veg",
 "source":"INDB ASC096",
@@ -46,7 +47,10 @@
 "plain rice",
 "steamed rice",
 "white rice",
-"uble chawal"
+"uble chawal",
+"rice",
+"plain bhat",
+"bhat"
 ],
 "group":"veg",
 "source":"INDB ASC113",
@@ -355,7 +359,9 @@
 "aloo sabzi",
 "potato sabzi",
 "batata",
-"aloo ki sabzi"
+"aloo ki sabzi",
+"potato bhaji",
+"aloo bhaji"
 ],
 "group":"veg",
 "source":"INDB BFP239",
@@ -582,7 +588,8 @@
 "aliases":[
 "rajma curry",
 "kidney beans",
-"rajmah curry"
+"rajmah curry",
+"rajma chawal curry"
 ],
 "group":"veg",
 "source":"INDB ASC165",
@@ -781,7 +788,10 @@
 "tur dal",
 "mixed dal",
 "dal tadka",
-"dal fry"
+"dal fry",
+"daal",
+"plain dal",
+"toor dal amti"
 ],
 "group":"veg",
 "source":"INDB ASC155",
@@ -1105,7 +1115,8 @@
 "id":"pav_bhaji",
 "name":"Pav bhaji (bhaji)",
 "aliases":[
-"pav bhaji"
+"pav bhaji",
+"bhaji for pav"
 ],
 "group":"veg",
 "source":"INDB OSR112",
@@ -1182,7 +1193,9 @@
 "curd",
 "dahi",
 "yogurt",
-"dahi katori"
+"dahi katori",
+"plain curd",
+"yoghurt"
 ],
 "group":"veg",
 "source":"UK CoFID L520 (via INDB repo)",
@@ -1399,7 +1412,8 @@
 "name":"Brown bread",
 "aliases":[
 "wheat bread",
-"atta bread"
+"atta bread",
+"brown bread"
 ],
 "group":"veg",
 "source":"UK CoFID U501 (via INDB repo)",
@@ -1431,7 +1445,9 @@
 "name":"Peanuts, roasted",
 "aliases":[
 "shengdana",
-"moongphali"
+"moongphali",
+"peanuts",
+"peanut"
 ],
 "group":"veg",
 "source":"UK CoFID B505 (via INDB repo)",
@@ -1502,7 +1518,8 @@
 "name":"Oats (dry)",
 "aliases":[
 "porridge oats",
-"rolled oats"
+"rolled oats",
+"oats"
 ],
 "group":"veg",
 "source":"UK CoFID A508 (via INDB repo)",
@@ -1538,7 +1555,8 @@
 "name":"Digestive biscuit",
 "aliases":[
 "marie biscuit",
-"biscuit"
+"biscuit",
+"digestive"
 ],
 "group":"veg",
 "source":"UK CoFID U500 (via INDB repo)",
@@ -1570,7 +1588,8 @@
 "name":"Honey",
 "aliases":[
 "madh",
-"shahad"
+"shahad",
+"honey"
 ],
 "group":"addon",
 "source":"UK CoFID I507 (via INDB repo)",
@@ -1643,7 +1662,8 @@
 "name":"Cheese (cheddar)",
 "aliases":[
 "cheese slice",
-"processed cheese"
+"processed cheese",
+"cheese"
 ],
 "group":"veg",
 "source":"UK CoFID L500 (via INDB repo)",
@@ -1674,7 +1694,8 @@
 "id":"ice_cream",
 "name":"Ice cream (vanilla)",
 "aliases":[
-"icecream"
+"icecream",
+"ice cream"
 ],
 "group":"veg",
 "source":"UK CoFID I501 (via INDB repo)",
@@ -1709,7 +1730,8 @@
 "id":"chocolate",
 "name":"Chocolate (plain)",
 "aliases":[
-"dark chocolate"
+"dark chocolate",
+"chocolate"
 ],
 "group":"veg",
 "source":"UK CoFID I509 (via INDB repo)",
@@ -1966,7 +1988,16 @@
 "carbs_g":1.12,
 "fat_g":10.61,
 "fibre_g":0.0,
-"micros":{},
+"micros":{
+"calcium_mg":50,
+"iron_mg":1.19,
+"zinc_mg":1.05,
+"magnesium_mg":10,
+"potassium_mg":126,
+"folate_ug":44,
+"vitc_mg":0,
+"vita_ug":149
+},
 "units":{
 "piece":50.0
 },
@@ -1983,7 +2014,9 @@
 "doodh",
 "toned milk",
 "full cream milk",
-"cow milk"
+"cow milk",
+"milk",
+"glass of milk"
 ],
 "group":"veg",
 "source":"USDA FDC 171265 (whole milk, 3.25% fat)",
@@ -1992,7 +2025,16 @@
 "carbs_g":4.8,
 "fat_g":3.25,
 "fibre_g":0.0,
-"micros":{},
+"micros":{
+"calcium_mg":113,
+"iron_mg":0.03,
+"zinc_mg":0.37,
+"magnesium_mg":10,
+"potassium_mg":132,
+"folate_ug":5,
+"vitc_mg":0,
+"vita_ug":46
+},
 "units":{
 "glass":250.0,
 "cup":150.0,
@@ -2013,7 +2055,8 @@
 "id":"almonds",
 "name":"Almonds",
 "aliases":[
-"badam"
+"badam",
+"almond"
 ],
 "group":"veg",
 "source":"USDA FDC 170567",
@@ -2022,7 +2065,16 @@
 "carbs_g":9.05,
 "fat_g":49.93,
 "fibre_g":12.5,
-"micros":{},
+"micros":{
+"calcium_mg":269,
+"iron_mg":3.71,
+"zinc_mg":3.12,
+"magnesium_mg":270,
+"potassium_mg":733,
+"folate_ug":44,
+"vitc_mg":0,
+"vita_ug":0
+},
 "units":{
 "piece":1.2
 },
@@ -2045,7 +2097,16 @@
 "carbs_g":20.24,
 "fat_g":0.33,
 "fibre_g":2.6,
-"micros":{},
+"micros":{
+"calcium_mg":5,
+"iron_mg":0.26,
+"zinc_mg":0.15,
+"magnesium_mg":27,
+"potassium_mg":358,
+"folate_ug":20,
+"vitc_mg":8.7,
+"vita_ug":3
+},
 "units":{
 "piece":118.0
 },
@@ -2068,7 +2129,16 @@
 "carbs_g":11.41,
 "fat_g":0.17,
 "fibre_g":2.4,
-"micros":{},
+"micros":{
+"calcium_mg":6,
+"iron_mg":0.12,
+"zinc_mg":0.04,
+"magnesium_mg":5,
+"potassium_mg":107,
+"folate_ug":3,
+"vitc_mg":4.6,
+"vita_ug":3
+},
 "units":{
 "piece":180.0
 },
@@ -2083,7 +2153,9 @@
 "aliases":[
 "grilled chicken",
 "boiled chicken",
-"chicken tikka"
+"chicken tikka",
+"chicken breast",
+"chicken"
 ],
 "group":"nonveg",
 "source":"USDA FDC 171477 (roasted, meat only)",
@@ -2092,7 +2164,16 @@
 "carbs_g":0.0,
 "fat_g":3.57,
 "fibre_g":0.0,
-"micros":{},
+"micros":{
+"calcium_mg":15,
+"iron_mg":1.04,
+"zinc_mg":1.0,
+"magnesium_mg":29,
+"potassium_mg":256,
+"folate_ug":4,
+"vitc_mg":0,
+"vita_ug":6
+},
 "units":{
 "piece":120.0
 },
@@ -2117,7 +2198,16 @@
 "carbs_g":13.38,
 "fat_g":0.38,
 "fibre_g":1.6,
-"micros":{},
+"micros":{
+"calcium_mg":11,
+"iron_mg":0.16,
+"zinc_mg":0.09,
+"magnesium_mg":10,
+"potassium_mg":168,
+"folate_ug":43,
+"vitc_mg":36.4,
+"vita_ug":54
+},
 "units":{
 "piece":200.0,
 "cup":165.0
@@ -2142,7 +2232,16 @@
 "carbs_g":9.12,
 "fat_g":0.26,
 "fibre_g":1.7,
-"micros":{},
+"micros":{
+"calcium_mg":20,
+"iron_mg":0.25,
+"zinc_mg":0.08,
+"magnesium_mg":21,
+"potassium_mg":182,
+"folate_ug":37,
+"vitc_mg":60.9,
+"vita_ug":47
+},
 "units":{
 "cup":145.0,
 "plate":250.0
@@ -2167,7 +2266,16 @@
 "carbs_g":7.15,
 "fat_g":0.15,
 "fibre_g":0.4,
-"micros":{},
+"micros":{
+"calcium_mg":7,
+"iron_mg":0.24,
+"zinc_mg":0.1,
+"magnesium_mg":10,
+"potassium_mg":112,
+"folate_ug":3,
+"vitc_mg":8.1,
+"vita_ug":28
+},
 "units":{
 "piece":280.0,
 "cup":152.0
@@ -2192,7 +2300,16 @@
 "carbs_g":8.92,
 "fat_g":0.95,
 "fibre_g":5.4,
-"micros":{},
+"micros":{
+"calcium_mg":18,
+"iron_mg":0.26,
+"zinc_mg":0.23,
+"magnesium_mg":22,
+"potassium_mg":417,
+"folate_ug":49,
+"vitc_mg":228.3,
+"vita_ug":31
+},
 "units":{
 "piece":100.0
 },
@@ -2215,7 +2332,16 @@
 "carbs_g":17.2,
 "fat_g":0.16,
 "fibre_g":0.9,
-"micros":{},
+"micros":{
+"calcium_mg":10,
+"iron_mg":0.36,
+"zinc_mg":0.07,
+"magnesium_mg":7,
+"potassium_mg":191,
+"folate_ug":2,
+"vitc_mg":3.2,
+"vita_ug":3
+},
 "units":{
 "cup":150.0,
 "piece":5.0
@@ -2242,7 +2368,16 @@
 "carbs_g":14.7,
 "fat_g":1.17,
 "fibre_g":4.0,
-"micros":{},
+"micros":{
+"calcium_mg":10,
+"iron_mg":0.3,
+"zinc_mg":0.35,
+"magnesium_mg":12,
+"potassium_mg":236,
+"folate_ug":38,
+"vitc_mg":10.2,
+"vita_ug":0
+},
 "units":{
 "cup":174.0,
 "piece":280.0
@@ -2260,7 +2395,8 @@
 "santra",
 "mosambi",
 "narangi",
-"sweet lime"
+"sweet lime",
+"orange"
 ],
 "group":"veg",
 "source":"USDA FDC 169097 (orange)",
@@ -2269,7 +2405,16 @@
 "carbs_g":9.35,
 "fat_g":0.12,
 "fibre_g":2.4,
-"micros":{},
+"micros":{
+"calcium_mg":40,
+"iron_mg":0.1,
+"zinc_mg":0.07,
+"magnesium_mg":10,
+"potassium_mg":181,
+"folate_ug":30,
+"vitc_mg":53.2,
+"vita_ug":11
+},
 "units":{
 "piece":130.0
 },
@@ -2293,7 +2438,16 @@
 "carbs_g":3.13,
 "fat_g":0.11,
 "fibre_g":0.5,
-"micros":{},
+"micros":{
+"calcium_mg":16,
+"iron_mg":0.28,
+"zinc_mg":0.2,
+"magnesium_mg":13,
+"potassium_mg":147,
+"folate_ug":7,
+"vitc_mg":2.8,
+"vita_ug":5
+},
 "units":{
 "piece":300.0,
 "cup":120.0
@@ -2318,7 +2472,16 @@
 "carbs_g":2.69,
 "fat_g":0.2,
 "fibre_g":1.2,
-"micros":{},
+"micros":{
+"calcium_mg":10,
+"iron_mg":0.27,
+"zinc_mg":0.17,
+"magnesium_mg":11,
+"potassium_mg":237,
+"folate_ug":15,
+"vitc_mg":13.7,
+"vita_ug":42
+},
 "units":{
 "piece":120.0
 },
@@ -2342,7 +2505,16 @@
 "carbs_g":7.64,
 "fat_g":0.1,
 "fibre_g":1.7,
-"micros":{},
+"micros":{
+"calcium_mg":23,
+"iron_mg":0.21,
+"zinc_mg":0.17,
+"magnesium_mg":10,
+"potassium_mg":146,
+"folate_ug":19,
+"vitc_mg":7.4,
+"vita_ug":0
+},
 "units":{
 "piece":110.0
 },
@@ -2364,7 +2536,16 @@
 "carbs_g":6.78,
 "fat_g":0.24,
 "fibre_g":2.8,
-"micros":{},
+"micros":{
+"calcium_mg":33,
+"iron_mg":0.3,
+"zinc_mg":0.24,
+"magnesium_mg":12,
+"potassium_mg":320,
+"folate_ug":19,
+"vitc_mg":5.9,
+"vita_ug":835
+},
 "units":{
 "piece":60.0
 },
@@ -2381,7 +2562,11 @@
 "kabuli chana",
 "chana",
 "boiled chana",
-"chhole"
+"chhole",
+"chickpeas",
+"boiled chickpeas",
+"kala chana",
+"black chana"
 ],
 "group":"veg",
 "source":"USDA FDC 173757",
@@ -2390,7 +2575,16 @@
 "carbs_g":19.82,
 "fat_g":2.59,
 "fibre_g":7.6,
-"micros":{},
+"micros":{
+"calcium_mg":49,
+"iron_mg":2.89,
+"zinc_mg":1.53,
+"magnesium_mg":48,
+"potassium_mg":291,
+"folate_ug":172,
+"vitc_mg":1.3,
+"vita_ug":1
+},
 "units":{
 "katori":120.0,
 "tsp":4.0,
@@ -2408,7 +2602,8 @@
 "name":"Cashews",
 "aliases":[
 "kaju",
-"cashew"
+"cashew",
+"cashews"
 ],
 "group":"veg",
 "source":"USDA FDC 170162",
@@ -2417,7 +2612,16 @@
 "carbs_g":26.89,
 "fat_g":43.85,
 "fibre_g":3.3,
-"micros":{},
+"micros":{
+"calcium_mg":37,
+"iron_mg":6.68,
+"zinc_mg":5.78,
+"magnesium_mg":292,
+"potassium_mg":660,
+"folate_ug":25,
+"vitc_mg":0.5,
+"vita_ug":0
+},
 "units":{
 "piece":1.5
 },
@@ -2431,7 +2635,8 @@
 "name":"Dates",
 "aliases":[
 "khajur",
-"khajoor"
+"khajoor",
+"date"
 ],
 "group":"veg",
 "source":"USDA FDC 168191 (medjool)",
@@ -2440,13 +2645,1117 @@
 "carbs_g":68.27,
 "fat_g":0.15,
 "fibre_g":6.7,
-"micros":{},
+"micros":{
+"calcium_mg":64,
+"iron_mg":0.9,
+"zinc_mg":0.44,
+"magnesium_mg":54,
+"potassium_mg":696,
+"folate_ug":15,
+"vitc_mg":0,
+"vita_ug":7
+},
 "units":{
 "piece":8.0
 },
 "katori_g_per_ml":null,
 "assumed":[
 "piece"
+]
+},
+{
+"id":"jowar_bhakri",
+"name":"Jowar bhakri",
+"aliases":[
+"bhakri",
+"jwari bhakri",
+"jwarichi bhakri"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":222.67,
+"protein_g":6.65,
+"carbs_g":45.13,
+"fat_g":1.15,
+"fibre_g":6.8,
+"micros":{
+"calcium_mg":18.4,
+"iron_mg":2.63,
+"zinc_mg":1.31,
+"magnesium_mg":88.67,
+"potassium_mg":218.67,
+"folate_ug":15.6,
+"vitc_mg":0.0,
+"vita_ug":0.0
+},
+"units":{
+"piece":90.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"bajra_bhakri",
+"name":"Bajra bhakri",
+"aliases":[
+"bajrichi bhakri"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":232.0,
+"protein_g":7.31,
+"carbs_g":41.2,
+"fat_g":3.62,
+"fibre_g":7.67,
+"micros":{
+"calcium_mg":18.27,
+"iron_mg":4.28,
+"zinc_mg":1.84,
+"magnesium_mg":82.67,
+"potassium_mg":243.33,
+"folate_ug":14.4,
+"vitc_mg":0.0,
+"vita_ug":0.0
+},
+"units":{
+"piece":90.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"tandul_bhakri",
+"name":"Rice bhakri",
+"aliases":[
+"tandlachi bhakri",
+"tandul bhakri"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":230.35,
+"protein_g":5.14,
+"carbs_g":50.6,
+"fat_g":0.34,
+"fibre_g":1.81,
+"micros":{
+"calcium_mg":4.85,
+"iron_mg":0.42,
+"zinc_mg":0.78,
+"magnesium_mg":12.29,
+"potassium_mg":69.88,
+"folate_ug":3.49,
+"vitc_mg":0.0,
+"vita_ug":0.0
+},
+"units":{
+"piece":85.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"nachni_bhakri",
+"name":"Nachni bhakri",
+"aliases":[
+"ragi bhakri",
+"ragi roti"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":214.0,
+"protein_g":4.77,
+"carbs_g":44.53,
+"fat_g":1.28,
+"fibre_g":7.47,
+"micros":{
+"calcium_mg":242.67,
+"iron_mg":3.08,
+"zinc_mg":1.69,
+"magnesium_mg":97.33,
+"potassium_mg":295.33,
+"folate_ug":14.0,
+"vitc_mg":0.0,
+"vita_ug":0.0
+},
+"units":{
+"piece":90.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"pithla",
+"name":"Pithla",
+"aliases":[
+"pithle",
+"pitla",
+"pitle"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":90.13,
+"protein_g":3.74,
+"carbs_g":8.8,
+"fat_g":4.23,
+"fibre_g":2.76,
+"micros":{
+"calcium_mg":10.78,
+"iron_mg":1.04,
+"zinc_mg":0.63,
+"magnesium_mg":21.0,
+"potassium_mg":175.3,
+"folate_ug":19.72,
+"vitc_mg":0.49,
+"vita_ug":0.0
+},
+"units":{
+"bowl":200.0,
+"katori":150.0,
+"tsp":5.0,
+"tbsp":15.0
+},
+"katori_g_per_ml":1.0,
+"assumed":[
+"bowl",
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"zunka",
+"name":"Zunka",
+"aliases":[
+"jhunka"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":190.21,
+"protein_g":6.73,
+"carbs_g":16.42,
+"fat_g":10.41,
+"fibre_g":5.07,
+"micros":{
+"calcium_mg":21.74,
+"iron_mg":1.86,
+"zinc_mg":1.13,
+"magnesium_mg":38.24,
+"potassium_mg":326.53,
+"folate_ug":36.14,
+"vitc_mg":1.31,
+"vita_ug":0.0
+},
+"units":{
+"katori":120.0,
+"tsp":4.0,
+"tbsp":12.0
+},
+"katori_g_per_ml":0.8,
+"assumed":[
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"thalipeeth",
+"name":"Thalipeeth",
+"aliases":[
+"thalipith"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":266.56,
+"protein_g":7.54,
+"carbs_g":38.61,
+"fat_g":8.49,
+"fibre_g":6.65,
+"micros":{
+"calcium_mg":22.76,
+"iron_mg":2.67,
+"zinc_mg":1.51,
+"magnesium_mg":66.92,
+"potassium_mg":288.58,
+"folate_ug":25.0,
+"vitc_mg":0.93,
+"vita_ug":0.0
+},
+"units":{
+"piece":110.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"misal",
+"name":"Misal (without pav)",
+"aliases":[
+"misal",
+"kolhapuri misal",
+"puneri misal"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":137.45,
+"protein_g":4.18,
+"carbs_g":10.53,
+"fat_g":8.11,
+"fibre_g":2.79,
+"micros":{
+"calcium_mg":25.4,
+"iron_mg":1.77,
+"zinc_mg":0.46,
+"magnesium_mg":55.44,
+"potassium_mg":225.24,
+"folate_ug":26.85,
+"vitc_mg":0.49,
+"vita_ug":0.0
+},
+"units":{
+"plate":330.0,
+"bowl":330.0,
+"katori":150.0,
+"tsp":5.0,
+"tbsp":15.0
+},
+"katori_g_per_ml":1.0,
+"assumed":[
+"plate",
+"bowl",
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"misal_pav",
+"name":"Misal pav (2 pav)",
+"aliases":[
+"misal pav"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":153.37,
+"protein_g":4.91,
+"carbs_g":17.47,
+"fat_g":6.84,
+"fibre_g":2.73,
+"micros":{
+"calcium_mg":39.96,
+"iron_mg":1.74,
+"zinc_mg":0.49,
+"magnesium_mg":49.11,
+"potassium_mg":204.7,
+"folate_ug":24.54,
+"vitc_mg":0.39,
+"vita_ug":0.0
+},
+"units":{
+"plate":410.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"plate"
+]
+},
+{
+"id":"vada_pav",
+"name":"Vada pav",
+"aliases":[
+"wada pav",
+"vadapav"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":232.05,
+"protein_g":6.95,
+"carbs_g":28.52,
+"fat_g":10.22,
+"fibre_g":3.81,
+"micros":{
+"calcium_mg":45.27,
+"iron_mg":1.64,
+"zinc_mg":0.91,
+"magnesium_mg":39.4,
+"potassium_mg":426.74,
+"folate_ug":24.62,
+"vitc_mg":5.11,
+"vita_ug":0.0
+},
+"units":{
+"piece":135.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"batata_vada",
+"name":"Batata vada",
+"aliases":[
+"batata wada",
+"aloo bonda"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":236.09,
+"protein_g":5.72,
+"carbs_g":20.65,
+"fat_g":14.15,
+"fibre_g":4.47,
+"micros":{
+"calcium_mg":16.71,
+"iron_mg":1.71,
+"zinc_mg":0.98,
+"magnesium_mg":42.43,
+"potassium_mg":586.79,
+"folate_ug":30.04,
+"vitc_mg":8.21,
+"vita_ug":0.0
+},
+"units":{
+"piece":70.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"kanda_bhaji",
+"name":"Kanda bhaji",
+"aliases":[
+"onion pakoda",
+"onion pakora",
+"pakoda",
+"pakora",
+"bhajji"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":305.7,
+"protein_g":8.77,
+"carbs_g":22.26,
+"fat_g":19.54,
+"fibre_g":6.76,
+"micros":{
+"calcium_mg":31.74,
+"iron_mg":2.41,
+"zinc_mg":1.48,
+"magnesium_mg":50.5,
+"potassium_mg":441.88,
+"folate_ug":48.07,
+"vitc_mg":2.31,
+"vita_ug":0.0
+},
+"units":{
+"piece":15.0,
+"plate":100.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece",
+"plate"
+]
+},
+{
+"id":"kothimbir_vadi",
+"name":"Kothimbir vadi",
+"aliases":[
+"kothimbir wadi",
+"coriander vadi"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":210.42,
+"protein_g":9.25,
+"carbs_g":18.95,
+"fat_g":10.27,
+"fibre_g":6.92,
+"micros":{
+"calcium_mg":38.62,
+"iron_mg":2.96,
+"zinc_mg":1.61,
+"magnesium_mg":55.0,
+"potassium_mg":530.3,
+"folate_ug":54.84,
+"vitc_mg":4.05,
+"vita_ug":101.1
+},
+"units":{
+"piece":25.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"sabudana_vada",
+"name":"Sabudana vada",
+"aliases":[
+"sabudana wada"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":339.21,
+"protein_g":4.62,
+"carbs_g":38.38,
+"fat_g":18.53,
+"fibre_g":1.88,
+"micros":{
+"calcium_mg":18.58,
+"iron_mg":0.97,
+"zinc_mg":0.65,
+"magnesium_mg":36.37,
+"potassium_mg":290.16,
+"folate_ug":8.75,
+"vitc_mg":3.63,
+"vita_ug":0.0
+},
+"units":{
+"piece":45.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"modak",
+"name":"Ukdiche modak",
+"aliases":[
+"modak"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":306.4,
+"protein_g":3.89,
+"carbs_g":46.61,
+"fat_g":11.13,
+"fibre_g":3.33,
+"micros":{
+"calcium_mg":30.01,
+"iron_mg":1.88,
+"zinc_mg":0.79,
+"magnesium_mg":40.42,
+"potassium_mg":239.38,
+"folate_ug":7.83,
+"vitc_mg":0.44,
+"vita_ug":0.0
+},
+"units":{
+"piece":45.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"bharli_vangi",
+"name":"Bharli vangi",
+"aliases":[
+"bharleli vangi",
+"stuffed brinjal",
+"vangi bhaji"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":141.51,
+"protein_g":2.88,
+"carbs_g":3.85,
+"fat_g":12.17,
+"fibre_g":3.02,
+"micros":{
+"calcium_mg":13.1,
+"iron_mg":0.39,
+"zinc_mg":0.42,
+"magnesium_mg":25.1,
+"potassium_mg":233.93,
+"folate_ug":12.79,
+"vitc_mg":1.23,
+"vita_ug":0.62
+},
+"units":{
+"katori":135.0,
+"tsp":4.5,
+"tbsp":13.5
+},
+"katori_g_per_ml":0.9,
+"assumed":[
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"bharit",
+"name":"Vangyache bharit",
+"aliases":[
+"bharit",
+"baingan bharta",
+"baingan ka bharta"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":88.78,
+"protein_g":1.83,
+"carbs_g":4.2,
+"fat_g":6.36,
+"fibre_g":3.14,
+"micros":{
+"calcium_mg":13.53,
+"iron_mg":0.28,
+"zinc_mg":0.27,
+"magnesium_mg":19.41,
+"potassium_mg":249.29,
+"folate_ug":14.58,
+"vitc_mg":1.62,
+"vita_ug":0.88
+},
+"units":{
+"katori":135.0,
+"tsp":4.5,
+"tbsp":13.5
+},
+"katori_g_per_ml":0.9,
+"assumed":[
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"masale_bhat",
+"name":"Masale bhat",
+"aliases":[
+"masala bhat",
+"masala rice"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":166.63,
+"protein_g":3.02,
+"carbs_g":22.7,
+"fat_g":6.54,
+"fibre_g":1.9,
+"micros":{
+"calcium_mg":8.05,
+"iron_mg":0.45,
+"zinc_mg":0.53,
+"magnesium_mg":11.24,
+"potassium_mg":85.26,
+"folate_ug":8.16,
+"vitc_mg":3.06,
+"vita_ug":5.0
+},
+"units":{
+"plate":250.0,
+"katori":105.0,
+"tsp":3.5,
+"tbsp":10.5
+},
+"katori_g_per_ml":0.7,
+"assumed":[
+"plate",
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"kadhi",
+"name":"Kadhi",
+"aliases":[
+"takachi kadhi",
+"dahi kadhi"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":64.22,
+"protein_g":3.37,
+"carbs_g":5.24,
+"fat_g":3.37,
+"fibre_g":0.55,
+"micros":{
+"calcium_mg":92.59,
+"iron_mg":0.27,
+"zinc_mg":0.45,
+"magnesium_mg":12.93,
+"potassium_mg":161.27,
+"folate_ug":8.88,
+"vitc_mg":0.23,
+"vita_ug":12.73
+},
+"units":{
+"bowl":200.0,
+"katori":150.0,
+"tsp":5.0,
+"tbsp":15.0
+},
+"katori_g_per_ml":1.0,
+"assumed":[
+"bowl",
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"sol_kadhi",
+"name":"Sol kadhi",
+"aliases":[
+"solkadhi",
+"kokum kadhi"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":69.0,
+"protein_g":0.69,
+"carbs_g":0.99,
+"fat_g":7.14,
+"fibre_g":0.66,
+"micros":{
+"calcium_mg":4.8,
+"iron_mg":0.49,
+"zinc_mg":0.2,
+"magnesium_mg":11.1,
+"potassium_mg":78.9,
+"folate_ug":2.88,
+"vitc_mg":0.42,
+"vita_ug":0.0
+},
+"units":{
+"glass":200.0,
+"katori":150.0,
+"tsp":5.0,
+"tbsp":15.0
+},
+"katori_g_per_ml":1.0,
+"assumed":[
+"glass",
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"besan_chilla",
+"name":"Besan chilla / dhirde",
+"aliases":[
+"besan chilla",
+"dhirde",
+"besan cheela",
+"chilla"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":205.06,
+"protein_g":9.82,
+"carbs_g":22.44,
+"fat_g":7.93,
+"fibre_g":7.13,
+"micros":{
+"calcium_mg":25.69,
+"iron_mg":2.75,
+"zinc_mg":1.66,
+"magnesium_mg":54.67,
+"potassium_mg":448.0,
+"folate_ug":51.07,
+"vitc_mg":0.82,
+"vita_ug":0.0
+},
+"units":{
+"piece":90.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"soya_chunks",
+"name":"Soya chunks, cooked",
+"aliases":[
+"soya chunks",
+"soyabean chunks",
+"nutrela",
+"soya vadi"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT/USDA ingredients)",
+"kcal":115.0,
+"protein_g":17.33,
+"carbs_g":7.33,
+"fat_g":0.17,
+"fibre_g":4.33,
+"micros":{},
+"units":{
+"katori":90.0,
+"tsp":3.0,
+"tbsp":9.0
+},
+"katori_g_per_ml":0.6,
+"assumed":[
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"paneer",
+"name":"Paneer (plain)",
+"aliases":[
+"paneer",
+"raw paneer",
+"fresh paneer",
+"grilled paneer"
+],
+"group":"veg",
+"source":"Typical pack (minerals IFCT); scan yours for exact values",
+"kcal":289,
+"protein_g":18.3,
+"carbs_g":3.0,
+"fat_g":22.5,
+"fibre_g":0,
+"micros":{
+"calcium_mg":476,
+"iron_mg":0.9,
+"zinc_mg":2.74,
+"magnesium_mg":27,
+"potassium_mg":59,
+"folate_ug":93,
+"vitc_mg":0,
+"vita_ug":0
+},
+"units":{
+"piece":20.0,
+"katori":105.0,
+"tsp":3.5,
+"tbsp":10.5
+},
+"katori_g_per_ml":0.7,
+"assumed":[
+"piece",
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"tofu",
+"name":"Tofu, firm",
+"aliases":[
+"tofu",
+"soya paneer",
+"soy paneer"
+],
+"group":"veg",
+"source":"USDA FDC (firm tofu)",
+"kcal":144,
+"protein_g":17.3,
+"carbs_g":0.5,
+"fat_g":8.7,
+"fibre_g":2.3,
+"micros":{},
+"units":{
+"piece":20.0,
+"katori":105.0,
+"tsp":3.5,
+"tbsp":10.5
+},
+"katori_g_per_ml":0.7,
+"assumed":[
+"piece",
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"whey",
+"name":"Whey protein (typical)",
+"aliases":[
+"whey",
+"protein shake",
+"whey shake",
+"protein powder",
+"whey protein"
+],
+"group":"veg",
+"source":"Typical label; scan yours for exact values",
+"kcal":400,
+"protein_g":78.0,
+"carbs_g":8.0,
+"fat_g":6.0,
+"fibre_g":0,
+"micros":{},
+"units":{
+"scoop":33.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"scoop"
+]
+},
+{
+"id":"greek_yogurt",
+"name":"Greek yogurt (plain)",
+"aliases":[
+"greek yoghurt",
+"greek curd",
+"hung curd",
+"chakka"
+],
+"group":"veg",
+"source":"USDA FDC 171304",
+"kcal":97,
+"protein_g":9.0,
+"carbs_g":3.98,
+"fat_g":5.0,
+"fibre_g":0,
+"micros":{
+"calcium_mg":100,
+"iron_mg":0,
+"zinc_mg":0.52,
+"magnesium_mg":11,
+"potassium_mg":141,
+"folate_ug":5,
+"vitc_mg":0,
+"vita_ug":2
+},
+"units":{
+"katori":157.5,
+"tsp":5.25,
+"tbsp":15.75
+},
+"katori_g_per_ml":1.05,
+"assumed":[
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"sprouts",
+"name":"Moong sprouts, raw",
+"aliases":[
+"sprouts",
+"mod aalele moong",
+"moong sprouts"
+],
+"group":"veg",
+"source":"USDA FDC (mung sprouts, raw)",
+"kcal":30,
+"protein_g":3.04,
+"carbs_g":4.14,
+"fat_g":0.18,
+"fibre_g":1.8,
+"micros":{
+"calcium_mg":13,
+"iron_mg":0.91,
+"zinc_mg":0.41,
+"magnesium_mg":21,
+"potassium_mg":149,
+"folate_ug":61,
+"vitc_mg":13.2,
+"vita_ug":1
+},
+"units":{
+"katori":67.5,
+"tsp":2.25,
+"tbsp":6.75
+},
+"katori_g_per_ml":0.45,
+"assumed":[
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"roasted_chana",
+"name":"Roasted chana",
+"aliases":[
+"phutane",
+"futane",
+"bhuna chana",
+"chana dalia",
+"daliya",
+"roasted chickpeas"
+],
+"group":"veg",
+"source":"Recipe estimate (IFCT ingredients)",
+"kcal":360,
+"protein_g":22.5,
+"carbs_g":47.0,
+"fat_g":5.3,
+"fibre_g":16.0,
+"micros":{
+"calcium_mg":50,
+"iron_mg":6.3,
+"zinc_mg":3.4,
+"magnesium_mg":130,
+"potassium_mg":930,
+"folate_ug":100,
+"vitc_mg":0,
+"vita_ug":0
+},
+"units":{
+"katori":90.0,
+"tsp":3.0,
+"tbsp":9.0
+},
+"katori_g_per_ml":0.6,
+"assumed":[
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"flax",
+"name":"Flax seeds",
+"aliases":[
+"jawas",
+"alsi",
+"flaxseed",
+"flaxseeds"
+],
+"group":"veg",
+"source":"USDA FDC 169414",
+"kcal":534,
+"protein_g":18.3,
+"carbs_g":1.6,
+"fat_g":42.2,
+"fibre_g":27.3,
+"micros":{
+"calcium_mg":255,
+"iron_mg":5.73,
+"zinc_mg":4.34,
+"magnesium_mg":392,
+"potassium_mg":813,
+"folate_ug":87,
+"vitc_mg":0.6,
+"vita_ug":0
+},
+"units":{
+"katori":97.5,
+"tsp":3.25,
+"tbsp":9.75
+},
+"katori_g_per_ml":0.65,
+"assumed":[
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"egg_white",
+"name":"Egg white, boiled",
+"aliases":[
+"egg whites",
+"anda safed"
+],
+"group":"egg",
+"source":"USDA FDC 172183",
+"kcal":52,
+"protein_g":10.9,
+"carbs_g":0.73,
+"fat_g":0.17,
+"fibre_g":0,
+"micros":{
+"calcium_mg":7,
+"iron_mg":0.08,
+"zinc_mg":0.03,
+"magnesium_mg":11,
+"potassium_mg":163,
+"folate_ug":4,
+"vitc_mg":0,
+"vita_ug":0
+},
+"units":{
+"piece":33.0
+},
+"katori_g_per_ml":null,
+"assumed":[
+"piece"
+]
+},
+{
+"id":"brown_rice",
+"name":"Brown rice, cooked",
+"aliases":[
+"brown rice"
+],
+"group":"veg",
+"source":"USDA FDC (medium grain, cooked)",
+"kcal":112,
+"protein_g":2.32,
+"carbs_g":21.7,
+"fat_g":0.83,
+"fibre_g":1.8,
+"micros":{
+"calcium_mg":10,
+"iron_mg":0.53,
+"zinc_mg":0.62,
+"magnesium_mg":44,
+"potassium_mg":79,
+"folate_ug":4,
+"vitc_mg":0,
+"vita_ug":0
+},
+"units":{
+"katori":120.0,
+"tsp":4.0,
+"tbsp":12.0
+},
+"katori_g_per_ml":0.8,
+"assumed":[
+"katori",
+"tsp",
+"tbsp"
+]
+},
+{
+"id":"makhana",
+"name":"Makhana, roasted",
+"aliases":[
+"makhana",
+"fox nuts",
+"lotus seeds"
+],
+"group":"veg",
+"source":"USDA FDC (lotus seeds, dried)",
+"kcal":332,
+"protein_g":15.4,
+"carbs_g":57.0,
+"fat_g":2.0,
+"fibre_g":7.0,
+"micros":{},
+"units":{
+"katori":12.0,
+"tsp":0.4,
+"tbsp":1.2
+},
+"katori_g_per_ml":0.08,
+"assumed":[
+"katori",
+"tsp",
+"tbsp"
 ]
 },
 {
@@ -13373,7 +14682,6 @@
 "name":"Moong dal stuffed cheela/chilla (Moong dal ka cheela/chilla)",
 "aliases":[
 "moong dal ka cheela",
-"chilla",
 "moong dal stuffed cheela"
 ],
 "group":"veg",
@@ -13409,8 +14717,7 @@
 "id":"bfp047",
 "name":"Paneer stuffed cheela/chilla",
 "aliases":[
-"paneer stuffed cheela",
-"chilla"
+"paneer stuffed cheela"
 ],
 "group":"veg",
 "source":"INDB BFP047",
@@ -21652,8 +22959,7 @@
 "id":"bfp555",
 "name":"Lentils and semolina porridge (Dal suji porridge/daliya)",
 "aliases":[
-"dal suji porridge",
-"daliya"
+"dal suji porridge"
 ],
 "group":"veg",
 "source":"INDB BFP555",
@@ -21757,8 +23063,7 @@
 "id":"bfp558",
 "name":"Lentils and wheat porridge (Dal wheat porridge/daliya )",
 "aliases":[
-"dal wheat porridge",
-"daliya"
+"dal wheat porridge"
 ],
 "group":"veg",
 "source":"INDB BFP558",
@@ -25283,7 +26588,6 @@
 "id":"osr100",
 "name":"Gram flour chilla/cheela (Besan chilla/cheela)",
 "aliases":[
-"besan chilla",
 "cheela",
 "gram flour chilla"
 ],

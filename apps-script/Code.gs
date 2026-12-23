@@ -1,5 +1,5 @@
 /**
- * Micro Foods backend: an Apps Script bound to your Google Sheet. Version 2.
+ * Micro Foods backend: an Apps Script bound to your Google Sheet. Version 3.
  *
  * The app reads photos with Gemini itself (your key stays on the phone), so this script only needs your Sheet:
  *  - append:     writes confirmed rows to the Log tab. Each row carries a UUID made on the phone, and rows
@@ -9,11 +9,11 @@
  *  - weeklyReport: runs Sunday 21:00 IST, writes the Weekly report tab and emails you the summary.
  *
  * First time: run firstTimeSetup() from the editor (Run menu). It creates the tabs, the token and the Sunday
- * trigger, and prints the token. Updating from version 1: paste this file over the old one, Save, then
+ * trigger, and prints the token. Updating from an older version: paste this file over the old one, Save, then
  * Deploy > Manage deployments > pencil > Version: New version > Deploy (the web app link stays the same).
  */
 
-var VERSION = 2;
+var VERSION = 3;
 
 // Same order as Meal.LOG_COLUMNS in the app (a test in the repo checks they match).
 var LOG_COLUMNS = [
@@ -22,7 +22,11 @@ var LOG_COLUMNS = [
   'kcal', 'protein_g', 'carbs_g', 'fat_g', 'fibre_g', 'addon_for', 'confidence', 'hint', 'photo_url',
   'status', 'model', 'db_version', 'app_version'
 ];
-var DAYS_COLUMNS = ['day', 'day_type', 'weight_kg', 'notes'];
+// Same as DayNote.SHEET_COLUMNS in the app. 'notes' is yours: the app never writes to it.
+var DAYS_COLUMNS = [
+  'day', 'day_type', 'weight_kg', 'notes', 'water_ml', 'body_fat_pct', 'muscle_kg', 'muscle_pct', 'body_water_pct', 'visceral_fat',
+  'bmr_kcal', 'bone_kg', 'protein_pct', 'body_age', 'waist_cm', 'steps', 'sleep_h', 'resting_hr', 'workout_min', 'trained', 'supplements'
+];
 var DAY_TYPES = ['Gym', 'Rest', 'Travel', 'Outside food', 'Festival'];
 var STATUSES = ['active', 'replaced', 'deleted'];
 var TABS = { log: 'Log', days: 'Days', daily: 'Daily totals', targets: 'Targets', calib: 'Calibration', weekly: 'Weekly report' };
@@ -134,19 +138,31 @@ function setStatus_(req) {
 function upsertDays_(ss, days) {
   if (!days.length) return 0;
   var sh = ss.getSheetByName(TABS.days) || setup_().days;
+  var header = daysHeader_(sh);
   var last = sh.getLastRow();
   var existing = last > 1 ? sh.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return dayKey_(r[0]); }) : [];
   days.forEach(function (d) {
     var i = existing.indexOf(d.day);
-    var row = [d.day, d.day_type || '', d.weight_kg === null || d.weight_kg === undefined ? '' : d.weight_kg];
-    if (i >= 0) {
-      sh.getRange(i + 2, 1, 1, 3).setValues([row]);
-    } else {
-      sh.getRange(sh.getLastRow() + 1, 1, 1, 3).setValues([row]);
-      existing.push(d.day);
-    }
+    var at = i >= 0 ? i + 2 : sh.getLastRow() + 1;
+    var row = sh.getRange(at, 1, 1, header.length).getValues()[0];
+    // the app's columns are replaced (a value you removed on the phone becomes blank); 'notes' and your own columns stay
+    header.forEach(function (h, c) {
+      if (h === 'notes' || DAYS_COLUMNS.indexOf(h) < 0) return;
+      row[c] = d[h] === undefined || d[h] === null ? '' : d[h];
+    });
+    sh.getRange(at, 1, 1, header.length).setValues([row]);
+    if (i < 0) existing.push(d.day);
   });
   return days.length;
+}
+
+/** The Days tab's header, with any new columns added at the end. */
+function daysHeader_(sh) {
+  if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, DAYS_COLUMNS.length).setValues([DAYS_COLUMNS]);
+  var header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  var missing = DAYS_COLUMNS.filter(function (c) { return header.indexOf(c) < 0; });
+  if (missing.length) sh.getRange(1, header.length + 1, 1, missing.length).setValues([missing]);
+  return header.concat(missing);
 }
 
 /** A Days-tab cell as 'yyyy-mm-dd', whether Sheets stored it as a date or as text. */
@@ -196,7 +212,7 @@ function setup_() {
   log.setFrozenRows(1);
 
   var days = get(TABS.days);
-  if (days.getLastRow() === 0) days.getRange(1, 1, 1, DAYS_COLUMNS.length).setValues([DAYS_COLUMNS]);
+  daysHeader_(days);
   days.setFrozenRows(1);
   days.getRange('B2:B').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(DAY_TYPES, true).build());
 
@@ -281,6 +297,11 @@ function weekSummary_(logRows, dayRows, end, kcalTarget, proteinTarget) {
   rows.forEach(function (r) { foods[r.item] = (foods[r.item] || 0) + (+r.kcal || 0); });
   var top = Object.keys(foods).sort(function (a, b) { return foods[b] - foods[a]; }).slice(0, 5).map(function (k) { return [k, Math.round(foods[k])]; });
   var lastWeight = function (ks) { var w = null; ks.forEach(function (k) { if (weight[k] !== undefined) w = weight[k]; }); return w; };
+  // body, water and watch columns of the Days tab: averages over the days that have them
+  var weekDays = dayRows.filter(function (d) { return keys.indexOf(dayKey_(d.day)) >= 0; });
+  var dayVals = function (c) { return weekDays.map(function (d) { return d[c]; }).filter(function (v) { return v !== undefined && v !== '' && v !== null; }).map(Number); };
+  var dayAvg = function (c) { return avg(dayVals(c)); };
+  var dayLast = function (c) { var v = dayVals(c); return v.length ? v[v.length - 1] : null; };
   var gym = logged.filter(function (k) { return dayType[k] === 'Gym'; });
   var rest = logged.filter(function (k) { return dayType[k] === 'Rest'; });
   return {
@@ -295,6 +316,7 @@ function weekSummary_(logRows, dayRows, end, kcalTarget, proteinTarget) {
     topFoods: top,
     unmatched: logRows.filter(function (r) { return r.status === 'active' && r.food_id === 'UNMATCHED' && keys.indexOf(dayKey_(r.day)) >= 0; }).length,
     lowConfidence: rows.filter(function (r) { return +r.confidence < 0.5; }).length,
+    water: dayAvg('water_ml'), steps: dayAvg('steps'), sleep: dayAvg('sleep_h'), bodyFat: dayLast('body_fat_pct'),
     weightNow: lastWeight(keys), weightBefore: lastWeight(prevKeys),
     byDay: keys.map(function (k) { return [k, Math.round(byDay[k].kcal), Math.round(byDay[k].protein), dayType[k] || '']; })
   };
@@ -318,6 +340,12 @@ function weeklyReport() {
     'Unmatched items: ' + s.unmatched + '; low-confidence items: ' + s.lowConfidence,
     'Weight: ' + (s.weightNow === null ? 'no reading this week' : s.weightNow + ' kg') + (s.weightNow !== null && s.weightBefore !== null ? ' (' + (s.weightNow - s.weightBefore >= 0 ? '+' : '') + (Math.round((s.weightNow - s.weightBefore) * 10) / 10) + ' kg on last week)' : '')
   ];
+  var extra = [];
+  if (s.water !== null) extra.push('water ' + Math.round(s.water / 100) / 10 + ' L');
+  if (s.steps !== null) extra.push(Math.round(s.steps) + ' steps');
+  if (s.sleep !== null) extra.push(Math.round(s.sleep * 10) / 10 + ' h sleep');
+  if (s.bodyFat !== null) extra.push('body fat ' + s.bodyFat + '%');
+  if (extra.length) lines.push('A day on average: ' + extra.join(', '));
   var sh = ss.getSheetByName(TABS.weekly);
   var block = lines.map(function (l) { return [l, '', '', '']; }).concat([['day', 'kcal', 'protein_g', 'day_type']]).concat(s.byDay).concat([['', '', '', '']]);
   sh.insertRowsBefore(1, block.length);

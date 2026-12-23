@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="log" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_log">
+        <intent android:action="com.microfoods.app.GO_log" android:targetPackage="com.microfoods.app" android:targetClass="com.microfoods.app.MainActivity">
+            <extra android:name="go" android:value="log" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="scan" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_scan">
+        <intent android:action="com.microfoods.app.GO_scan" android:targetPackage="com.microfoods.app" android:targetClass="com.microfoods.app.MainActivity">
+            <extra android:name="go" android:value="scan" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="speak" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_speak">
+        <intent android:action="com.microfoods.app.GO_speak" android:targetPackage="com.microfoods.app" android:targetClass="com.microfoods.app.MainActivity">
+            <extra android:name="go" android:value="speak" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="body" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_body">
+        <intent android:action="com.microfoods.app.GO_body" android:targetPackage="com.microfoods.app" android:targetClass="com.microfoods.app.MainActivity">
+            <extra android:name="go" android:value="body" />
+        </intent>
+    </shortcut>
+</shortcuts>

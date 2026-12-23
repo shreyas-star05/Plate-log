@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.SoupKitchen
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,7 +50,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -57,7 +58,9 @@ import androidx.compose.ui.unit.dp
 import com.microfoods.app.AppVm
 import com.microfoods.app.LabelForm
 import com.microfoods.app.Photos
+import com.microfoods.app.Scanner
 import com.microfoods.core.AppData
+import com.microfoods.core.Coach
 import com.microfoods.core.Food
 import com.microfoods.core.Nutrients
 import java.io.File
@@ -71,6 +74,7 @@ fun FoodsScreen(vm: AppVm, data: AppData) {
     var q by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf<Food?>(null) }
     var pending by remember { mutableStateOf<File?>(null) }
+    var recipeOpen by remember { mutableStateOf(false) }
     val db = vm.db
     val results = remember(q, db.foods.size) { if (q.isBlank()) emptyList() else db.search(q, 25, prefer = data.recentFoods) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -95,14 +99,25 @@ fun FoodsScreen(vm: AppVm, data: AppData) {
         ) {
             item {
                 Section("Add a packaged food")
-                Hint("Whey, oats, a biscuit pack: photograph the nutrition table and check the numbers. It then shows up when you pick foods.")
+                Hint("Scan the barcode, or photograph the nutrition table. Check the numbers once; after that the food is in your list.")
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
+                        onClick = { Scanner.scan(ctx, vm::barcode) { vm.message = it } }, enabled = !vm.labelBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = Leaf), modifier = Modifier.weight(1f).testTag("foods-barcode"),
+                    ) { Icon(Icons.Filled.QrCodeScanner, null); Text(" Barcode") }
+                    OutlinedButton(onClick = { recipeOpen = true }, enabled = !vm.labelBusy, modifier = Modifier.weight(1f).testTag("recipe")) {
+                        Icon(Icons.Filled.SoupKitchen, null); Text(" My recipe")
+                    }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
                         onClick = { val f = Photos.newFile(ctx); pending = f; camera.launch(Photos.uriFor(ctx, f)) },
-                        enabled = !vm.labelBusy, colors = ButtonDefaults.buttonColors(containerColor = Leaf), modifier = Modifier.weight(1f).testTag("scan-label"),
-                    ) { Icon(Icons.Filled.CameraAlt, null); Text(" Scan") }
+                        enabled = !vm.labelBusy, modifier = Modifier.weight(1f).testTag("scan-label"),
+                    ) { Icon(Icons.Filled.CameraAlt, null); Text(" Label") }
                     OutlinedButton(
                         onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         enabled = !vm.labelBusy, modifier = Modifier.weight(1f).testTag("scan-gallery"),
@@ -112,11 +127,7 @@ fun FoodsScreen(vm: AppVm, data: AppData) {
                     }
                 }
             }
-            if (vm.labelBusy) item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = Leaf); Spacer(Modifier.width(10.dp)); Text("Reading the label...")
-                }
-            }
+            if (vm.labelBusy) item { BusyRow("Working on it...") }
             vm.label?.let { form -> item(key = "label-form") { LabelFormCard(vm, form) } }
 
             if (data.customFoods.isNotEmpty()) {
@@ -166,6 +177,7 @@ fun FoodsScreen(vm: AppVm, data: AppData) {
         }
     }
 
+    if (recipeOpen) RecipeDialog(onDismiss = { recipeOpen = false }) { recipeOpen = false; vm.recipe(it) }
     shown?.let { f ->
         AlertDialog(
             onDismissRequest = { shown = null },
@@ -175,8 +187,10 @@ fun FoodsScreen(vm: AppVm, data: AppData) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Per 100 g: ${fmt0(f.per100.kcal)} kcal, protein ${fmt1(f.per100.protein)} g, carbs ${fmt1(f.per100.carbs)} g, fat ${fmt1(f.per100.fat)} g, fibre ${fmt1(f.per100.fibre)} g")
                     if (f.units.isNotEmpty()) Text("Portions: " + f.units.entries.joinToString(", ") { "1 ${it.key} = ${fmt0(it.value)} g" })
+                    val mic = Coach.MICROS.mapNotNull { m -> f.micros[m.key]?.takeIf { it > 0 }?.let { "${m.label} ${fmt1(it)} ${m.unit}" } }
+                    if (mic.isNotEmpty()) Text(mic.joinToString(", "), style = MaterialTheme.typography.bodySmall)
                     if (f.aliases.isNotEmpty()) Hint("Also called: " + f.aliases.take(6).joinToString(", "))
-                    Hint("Source: ${if (f.custom) "your label" else f.source}")
+                    Hint("Source: ${f.source}")
                 }
             },
         )
@@ -184,7 +198,33 @@ fun FoodsScreen(vm: AppVm, data: AppData) {
 }
 
 @Composable
-private fun LabelFormCard(vm: AppVm, form: LabelForm) {
+fun BusyRow(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(22.dp), color = Leaf); Spacer(Modifier.width(10.dp)); Text(text)
+    }
+}
+
+/** Ingredients and servings in your own words; the AI works out the dish. */
+@Composable
+private fun RecipeDialog(onDismiss: () -> Unit, onOk: (String) -> Unit) {
+    var v by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("My recipe") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Hint("List the ingredients with amounts and how many servings it makes. It becomes one food you can log by serving.")
+                OutlinedTextField(v, { v = it.take(1200) }, placeholder = { Text("Matki usal: 200 g matki, 2 tbsp oil, 2 onions, 1 tomato. Makes 4 katori") }, minLines = 4, modifier = Modifier.fillMaxWidth().testTag("recipe-text"))
+            }
+        },
+        confirmButton = { TextButton(onClick = { onOk(v) }, enabled = v.isNotBlank(), modifier = Modifier.testTag("recipe-ok")) { Text("Work it out") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** The food being added: check, correct, save. Shown on Foods, and on the meal card when you scan while logging. */
+@Composable
+fun LabelFormCard(vm: AppVm, form: LabelForm) {
     fun t(x: Double?) = x?.let(::qtyText) ?: ""
     var name by remember(form) { mutableStateOf(form.name) }
     var kcal by remember(form) { mutableStateOf(t(form.per100?.kcal)) }
@@ -192,13 +232,26 @@ private fun LabelFormCard(vm: AppVm, form: LabelForm) {
     var carbs by remember(form) { mutableStateOf(t(form.per100?.carbs)) }
     var fat by remember(form) { mutableStateOf(t(form.per100?.fat)) }
     var fibre by remember(form) { mutableStateOf(t(form.per100?.fibre)) }
-    var scoop by remember(form) { mutableStateOf(t(form.servingG)) }
+    // a label's serving of whey is a scoop; anything from a barcode or recipe is a serving
+    val asServing = form.source != "My label" || (form.per100 != null && form.per100.protein < 40)
+    var scoop by remember(form) { mutableStateOf(if (asServing) "" else t(form.servingG)) }
+    var serving by remember(form) { mutableStateOf(if (asServing) t(form.servingG) else "") }
     var piece by remember(form) { mutableStateOf("") }
     val focus = LocalFocusManager.current
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.testTag("label-form")) {
+    val ctx = LocalContext.current
+    var pending by remember { mutableStateOf<File?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = pending
+        if (ok && f != null && f.length() > 0) vm.scanLabel(f) else f?.delete()
+        pending = null
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.testTag("label-form")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (form.fromScan) "Check what the AI read" else "Type the label", fontWeight = FontWeight.SemiBold)
-            Hint("Values per 100 g, as printed. One scoop or serving in grams lets you log '1 scoop'.")
+            Text(if (form.fromScan) "Check these numbers" else "Add a food", fontWeight = FontWeight.SemiBold)
+            Hint(form.note.ifEmpty { "Values per 100 g, as printed. A serving or scoop in grams lets you log \"1 serving\"." })
+            if (!form.fromScan) OutlinedButton(
+                onClick = { val f = Photos.newFile(ctx); pending = f; camera.launch(Photos.uriFor(ctx, f)) }, enabled = !vm.labelBusy, modifier = Modifier.fillMaxWidth().testTag("label-photo"),
+            ) { Icon(Icons.Filled.CameraAlt, null); Text("  Photograph the nutrition table") }
             OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("label-name"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberField("kcal", kcal, "label-kcal", Modifier.weight(1f)) { kcal = it }
@@ -211,8 +264,9 @@ private fun LabelFormCard(vm: AppVm, form: LabelForm) {
                 Spacer(Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberField("Scoop or serving, g", scoop, "label-scoop", Modifier.weight(1f)) { scoop = it }
-                NumberField("One piece, g", piece, "label-piece", Modifier.weight(1f)) { piece = it }
+                NumberField("Serving, g", serving, "label-serving", Modifier.weight(1f)) { serving = it }
+                NumberField("Scoop, g", scoop, "label-scoop", Modifier.weight(1f)) { scoop = it }
+                NumberField("Piece, g", piece, "label-piece", Modifier.weight(1f)) { piece = it }
             }
             val n = kcal.toDoubleOrNull()?.let { k -> Nutrients(k, protein.toDoubleOrNull() ?: 0.0, carbs.toDoubleOrNull() ?: 0.0, fat.toDoubleOrNull() ?: 0.0, fibre.toDoubleOrNull() ?: 0.0) }
             if (n != null && n.kcal > 0) {
@@ -225,7 +279,7 @@ private fun LabelFormCard(vm: AppVm, form: LabelForm) {
                         focus.clearFocus()
                         if (name.isBlank() || n == null || n.kcal <= 0) { vm.message = "A name and kcal are needed."; return@Button }
                         val id = "my_" + name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
-                        vm.addLabelFood(Food.fromLabel(id, name.trim(), n, pieceG = piece.toDoubleOrNull(), scoopG = scoop.toDoubleOrNull()))
+                        vm.addLabelFood(Food.fromLabel(id, name.trim(), n, pieceG = piece.toDoubleOrNull(), scoopG = scoop.toDoubleOrNull(), servingG = serving.toDoubleOrNull(), source = form.source, barcode = form.barcode))
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Leaf), modifier = Modifier.testTag("label-add"),
                 ) { Text("Add to my foods") }

@@ -98,6 +98,14 @@ object Export {
         return sb.toString()
     }
 
+    /** One line per day: type, weight, body, water, watch. */
+    fun daysCsv(data: AppData, from: LocalDate, to: LocalDate): String {
+        val cols = DayNote.SHEET_COLUMNS.filter { it != "notes" }
+        val rows = data.days.filter { it.day >= from.toString() && it.day <= to.toString() }.sortedBy { it.day }.map { it.sheetRow() }
+        val used = cols.filter { c -> c == "day" || rows.any { it[c] != null } }
+        return (listOf(used.joinToString(",")) + rows.map { r -> used.joinToString(",") { cell(r[it]) } }).joinToString("\n")
+    }
+
     /** The prompt that goes above the CSV: asks Claude for exact findings, not generic tips. */
     fun claudePrompt(data: AppData, from: LocalDate, to: LocalDate, timeOf: (Long) -> String): String {
         val s = data.settings
@@ -107,7 +115,7 @@ object Export {
             |You are analysing my food log. Use only the data below; say "not in the data" rather than guessing.
             |
             |Me: male, 5'10", fat loss with muscle gain, gym 4-5 days a week.
-            |Targets: ${fmt0(s.kcalTarget)} kcal and ${fmt0(s.proteinTarget)} g protein a day. Home food is Maharashtrian; no non-veg on Mondays and Thursdays.
+            |Targets: ${fmt0(s.kcalTarget)} kcal and ${fmt0(s.proteinTarget)} g protein a day${vegText(s)}. Home food is Maharashtrian. Goal weight ${fmtQty(s.goalWeight)} kg.
             |Range: $from to $to (${st.loggedDays} of $totalDays days have meals logged).
             |
             |Rows marked source "AI estimate" use the AI's own nutrient values (the dish was not in my food list); "Quick add" rows are totals I typed.
@@ -121,11 +129,17 @@ object Export {
             |5. Patterns worth changing, at most 3: each with the rows that show it and one concrete swap from foods already in this log.
             |6. Weight trend, if there are 2 or more readings, against average intake.
             |7. Logging gaps: days or slots that look missing.
+            |8. Body, sleep, steps and water, only where the DAYS table has them: what moved, and whether it lines up with the food.
             |
-            |DATA (CSV):
+            |DAYS (CSV):
+            |${daysCsv(data, from, to)}
+            |
+            |FOOD (CSV):
             |${csv(data, from, to, timeOf)}
         """.trimMargin()
     }
+
+    private fun vegText(s: Settings) = if (s.vegDays.isEmpty()) "" else "; no non-veg on " + s.vegDays.sorted().joinToString(" and ") { java.time.DayOfWeek.of(it).name.lowercase().replaceFirstChar(Char::uppercase) }
 
     private fun fmt0(x: Double) = Math.round(x).toString()
 }

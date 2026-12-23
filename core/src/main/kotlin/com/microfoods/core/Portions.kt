@@ -28,12 +28,12 @@ data class Portions(
 
 object Units {
     /** Units the model may answer with. Anything else is treated as grams the model estimated. */
-    val ALL = listOf("piece", "katori", "bowl", "plate", "glass", "cup", "scoop", "tbsp", "tsp", "g", "ml")
+    val ALL = listOf("piece", "katori", "bowl", "plate", "glass", "cup", "scoop", "serving", "tbsp", "tsp", "g", "ml")
 
     private val SYNONYMS = mapOf(
         "pc" to "piece", "pcs" to "piece", "pieces" to "piece", "nos" to "piece", "no" to "piece", "slice" to "piece",
         "katoris" to "katori", "vati" to "katori", "wati" to "katori", "bowls" to "bowl", "plates" to "plate",
-        "glasses" to "glass", "cups" to "cup", "scoops" to "scoop", "gram" to "g", "grams" to "g", "gm" to "g",
+        "glasses" to "glass", "cups" to "cup", "scoops" to "scoop", "servings" to "serving", "gram" to "g", "grams" to "g", "gm" to "g",
         "tablespoon" to "tbsp", "teaspoon" to "tsp", "chamcha" to "tbsp",
     )
 

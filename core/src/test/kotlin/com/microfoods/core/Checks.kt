@@ -96,7 +96,7 @@ object Checks {
             eq(db.search("chole").first().id, "chickpeas", "chole")
             eq(db.search("dal").first().id, "dal", "dal")
             eq(db.search("amba").first().id, "mango", "amba")
-            eq(db.exact("Varan")?.id, "dal"); eq(db.exact("bhakri"), null)
+            eq(db.exact("Varan")?.id, "dal"); eq(db.exact("bhakri")?.id, "jowar_bhakri")
             val recent = db.search("dal", prefer = listOf("moong_dal")).take(2).map { it.id }
             eq(recent.first(), "dal", "an exact name still wins over a recent food")
             eq(db.search("", prefer = listOf("matki", "chai")).take(2).map { it.id }, listOf("matki", "chai"))
@@ -160,7 +160,7 @@ object Checks {
              {"food_id":"bhindi","name":"Bhendi bhaji","qty":1,"unit":"katori","grams":130,"confidence":0.7,"kcal_100g":110,"protein_100g":2,"carbs_100g":8,"fat_100g":8},
              {"food_id":"ghee","name":"Ghee on chapati","qty":3,"unit":"tsp","grams":13,"confidence":0.5,"addon_for":"Chapati","kcal_100g":900,"protein_100g":0,"carbs_100g":0,"fat_100g":100},
              {"food_id":"NONE","name":"Pickle","qty":1,"unit":"tsp","grams":8,"confidence":0.4,"kcal_100g":0,"protein_100g":0,"carbs_100g":0,"fat_100g":0},
-             {"food_id":"NONE","name":"Thalipeeth","qty":2,"unit":"piece","grams":140,"confidence":0.6,"kcal_100g":250,"protein_100g":8,"carbs_100g":35,"fat_100g":9,"fibre_100g":5},
+             {"food_id":"NONE","name":"Kharvas","qty":2,"unit":"piece","grams":140,"confidence":0.6,"kcal_100g":250,"protein_100g":8,"carbs_100g":35,"fat_100g":9,"fibre_100g":5},
              {"food_id":"dal","name":"Dal","qty":0,"unit":"katori","grams":0,"confidence":0.2,"kcal_100g":60,"protein_100g":4,"carbs_100g":8,"fat_100g":1}
             ],"note":"home lunch"}"""
         check("meal answer: list foods match, a dish not in the list keeps the AI's per-100 g estimate, zero counts are dropped") {
@@ -475,6 +475,156 @@ object Checks {
         check("JSON: quotes, newlines and unicode survive") {
             val s = "katori \"vati\"\nघी ₹"
             eq((Json.parse(Json.write(mapOf("s" to s))) as Map<*, *>)["s"], s)
+        }
+        // ---------- 0.3: body, coach, typed meals, barcode, reminders ----------
+        val d0 = LocalDate.of(2026, 12, 23)   // a Wednesday
+        fun quickMeal(day: LocalDate, kcal: Double, protein: Double, slot: String = "Lunch") =
+            Meal.confirm(listOf(DraftItem.quick("Food", Nutrients(kcal, protein, 0.0, 0.0, 0.0))), db, p0, ist(day.year, day.monthValue, day.dayOfMonth, 13, 0), slot, "", null, null, "", false, 0, day = day)
+        fun listMeal(day: LocalDate, id: String, qty: Double, unit: String) =
+            Meal.confirm(listOf(DraftItem(foodId = id, seenAs = id, qty = qty, unit = unit)), db, p0, ist(day.year, day.monthValue, day.dayOfMonth, 13, 0), "Lunch", "", null, null, "", false, 0, day = day)
+
+        check("local dishes: a bhakri is its flour, misal pav its parts; paneer, whey and eggs carry sane values") {
+            // 60 g jowar flour x 334 kcal = 200.4 kcal in one 90 g bhakri
+            near(db.byId("jowar_bhakri")!!.nutrientsFor(90.0).kcal, 200.4, 0.2)
+            // vada pav: potato 42 + besan 59.2 + oil 89.9 + pav 98.6 + peanut 23.6 = 313.3
+            near(db.byId("vada_pav")!!.nutrientsFor(135.0).kcal, 313.3, 0.3)
+            for ((n, id) in listOf("paneer" to "paneer", "misal pav" to "misal_pav", "whey" to "whey", "pithle" to "pithla", "tofu" to "tofu", "bhakri" to "jowar_bhakri", "misal" to "misal")) eq(db.exact(n)?.id, id, n)
+            eq(db.byId("egg_boiled")!!.micros["vita_ug"], 149.0)
+            yes(db.foods.count { it.micros.isEmpty() } <= 12, "foods without vitamins: ${db.foods.count { it.micros.isEmpty() }}")
+        }
+        check("no two foods claim the same everyday name") {
+            val seen = HashMap<String, String>()
+            for (f in db.foods.take(110)) for (a in (f.aliases + f.name).map(FoodDb::norm).distinct()) { yes(seen[a] == null, "'$a' on ${seen[a]} and ${f.id}"); seen[a] = f.id }
+        }
+        check("day notes: old files load, new fields survive, water does not wipe weight, unchanged edits stay sent") {
+            val old = AppData.parse("""{"v":2,"days":[{"day":"2026-12-20","day_type":"Gym","weight_kg":84.6,"synced":true}],"meals":[]}""")
+            eq(old.dayNote("2026-12-20")!!.waterMl, 0); eq(old.settings.vegDays, setOf(1, 4)); near(old.settings.carbsTarget, 253.75)
+            val a = old.editDay("2026-12-20") { it.copy(waterMl = 750, body = mapOf("body_fat_pct" to 24.1), taken = listOf("Creatine"), trained = listOf("Legs"), watch = mapOf("steps" to 8000.0, "sleep_min" to 432.0), photo = "x.jpg") }
+            val b = AppData.parse(a.toJson()).dayNote("2026-12-20")!!
+            eq(b, a.dayNote("2026-12-20")); near(b.weightKg, 84.6); eq(b.synced, false)
+            eq(a.setDay("2026-12-20", weightKg = 84.0).dayNote("2026-12-20")!!.waterMl, 750)
+            yes(old.editDay("2026-12-20") { it }.dayNote("2026-12-20")!!.synced, "no change, no resend")
+            val r = b.sheetRow()
+            eq(r["water_ml"], 750); eq(r["sleep_h"], 7.2); eq(r["trained"], "Legs"); yes("photo" !in r, "photo must stay on the phone")
+            eq(DayNote.SHEET_COLUMNS.filter { it != "notes" }.toSet(), r.keys, "sheet columns")
+        }
+        check("a glass of water added while the day is being sent stays waiting") {
+            val a = AppData().editDay("2026-12-20") { it.copy(waterMl = 250) }
+            val sent = a.pendingDays
+            val b = a.editDay("2026-12-20") { it.copy(waterMl = 500) }
+            eq(b.markDaysSent(sent).pendingDays.size, 1); eq(a.markDaysSent(sent).pendingDays.size, 0)
+            eq(a.markDaysSent(sent).onScriptVersion(3).pendingDays.size, 1); eq(a.markDaysSent(sent).onScriptVersion(2).pendingDays.size, 0)
+            eq(a.onScriptVersion(3).markDaysSent(a.pendingDays).onScriptVersion(3).pendingDays.size, 0)
+        }
+        check("backup: no key or token inside; restoring keeps this phone's own") {
+            val a = AppData(settings = Settings("https://x", "t".repeat(32), geminiKeyEnc = "SECRET")).addMeal(quickMeal(d0, 500.0, 30.0))
+            val j = a.backupJson()
+            yes("SECRET" !in j && "tttt" !in j, "secrets in the backup")
+            val r = AppData(settings = Settings(geminiKeyEnc = "MINE", token = "u".repeat(32))).restoredFrom(j)
+            eq(r.meals.size, 1); eq(r.settings.geminiKeyEnc, "MINE"); eq(r.settings.token, "u".repeat(32)); eq(r.settings.endpoint, "https://x")
+            yes(runCatching { AppData().restoredFrom("{\"a\":1}") }.isFailure, "not a backup")
+        }
+        check("weight trend smooths, slope is exact on a straight line") {
+            val w = (0L..28L step 7).map { d0.minusDays(28 - it) to 85.0 - 0.1 * it }
+            near(Body.slope(w), -0.1, 1e-9)
+            val t = Body.trend(listOf(d0.minusDays(1) to 80.0, d0 to 82.0))
+            // one day, tau 7: moves 1 - e^(-1/7) = 13.3% of the 2 kg
+            near(t[1].trend, 80.266, 0.001)
+        }
+        check("maintenance: 2,000 eaten while losing 0.5 kg a week means about 2,550 burnt") {
+            var a = AppData()
+            for (i in 1L..28L) a = a.addMeal(quickMeal(d0.minusDays(i), 2000.0, 120.0))
+            for (i in 0L..28L step 7) a = a.setDay(d0.minusDays(i).toString(), weightKg = 84.0 + 0.5 * i / 7)
+            val e = Body.energy(a, d0) as Energy.Ready
+            // 0.5 kg x 7700 / 7 days = 550 a day more than the 2,000 eaten
+            eq(e.maintenance, 2550); near(e.kgPerWeek, -0.5, 0.001); eq(e.readings, 5); eq(e.loggedDays, 28)
+            eq(Body.suggestedTarget(2550, 84.0, 76.0), 2000)
+            eq(Body.suggestedTarget(1700, 84.0, 76.0), 1500, "never under 1,500")
+            eq(Body.suggestedTarget(2550, 76.2, 76.0), 2550)
+            near(Body.weeksToGoal(84.0, 76.0, -0.5), 16.0); eq(Body.weeksToGoal(84.0, 76.0, 0.3), null)
+            // half-logged days do not count as eating little
+            val half = a.copy(meals = a.meals.mapIndexed { i, m -> if (i < 20) quickMeal(LocalDate.parse(m.day), 400.0, 10.0) else m })
+            val n = Body.energy(half, d0) as Energy.NotYet
+            eq(n.missing, listOf("2 more fully logged days"))
+            eq((Body.energy(AppData(), d0) as Energy.NotYet).missing.size, 3)
+        }
+        check("watch data: fills gaps, never overwrites your own entries, marks gym days") {
+            val a = AppData().setDay(d0.toString(), dayType = "Rest", weightKg = 84.6)
+            val day = WatchDay(mapOf("steps" to 9000.0, "sleep_min" to 0.0, "junk" to 5.0), gym = true, weightKg = 80.0, bodyFatPct = 24.0)
+            val b = Body.mergeWatch(a, mapOf(d0 to day, d0.minusDays(1) to day))
+            eq(b.dayNote(d0.toString())!!.dayType, "Rest"); near(b.dayNote(d0.toString())!!.weightKg, 84.6)
+            eq(b.dayNote(d0.toString())!!.watch, mapOf("steps" to 9000.0))
+            eq(b.dayNote(d0.minusDays(1).toString())!!.dayType, "Gym"); near(b.dayNote(d0.minusDays(1).toString())!!.weightKg, 80.0)
+            eq(Body.gymDays(b, LocalDate.of(2026, 12, 21)), 1)
+        }
+        check("scale screenshot: numbers read, impossible ones dropped, not a scale = nothing") {
+            val r = Gemini.parseScale("""{"weight_kg":84.63,"body_fat_pct":24.1,"muscle_kg":60.9,"visceral_fat":11,"bmr_kcal":1752,"body_water_pct":950,"date":"2026-12-20"}""", d0)!!
+            near(r.weightKg, 84.6); eq(r.body, mapOf("body_fat_pct" to 24.1, "muscle_kg" to 60.9, "visceral_fat" to 11.0, "bmr_kcal" to 1752.0)); eq(r.date, LocalDate.of(2026, 12, 20))
+            eq(Gemini.parseScale("""{"weight_kg":84.6,"date":"2027-01-05"}""", d0)!!.date, null, "future date")
+            eq(Gemini.parseScale("""{"weight_kg":0}""", d0), null)
+            eq(Gemini.parseScale("""{"weight_kg":60,"muscle_kg":80}""", d0)!!.body, emptyMap<String, Double>(), "more muscle than weight")
+        }
+        check("typed meals: plain ones read on the phone, anything unsure goes to the AI") {
+            fun r(s: String) = TextParse.parse(s, db)?.map { Triple(it.foodId, it.qty, it.unit) }
+            eq(r("3 chapati, 1 katori varan"), listOf(Triple("chapati", 3.0, "piece"), Triple("dal", 1.0, "katori")))
+            eq(r("2 eggs and 200g paneer"), listOf(Triple("egg_boiled", 2.0, "piece"), Triple("paneer", 200.0, "g")))
+            eq(r("don bhakri, ardha katori pithla"), listOf(Triple("jowar_bhakri", 2.0, "piece"), Triple("pithla", 0.5, "katori")))
+            eq(r("chapati 2"), listOf(Triple("chapati", 2.0, "piece"))); eq(r("paneer 150 g"), listOf(Triple("paneer", 150.0, "g")))
+            eq(r("one scoop whey + 1 glass milk"), listOf(Triple("whey", 1.0, "scoop"), Triple("milk", 1.0, "glass")))
+            eq(r("1 1/2 katori rice"), listOf(Triple("rice", 1.5, "katori"))); eq(r("misal pav"), listOf(Triple("misal_pav", 1.0, "plate")))
+            eq(r("ghee roti, 3 chapati"), null, "ghee roti needs the AI"); eq(r("some leftover curry from office"), null); eq(r("2 scoops rice"), null, "no such unit for rice"); eq(r(""), null)
+        }
+        check("barcode: Open Food Facts product to values per 100 g") {
+            val ok = """{"status":1,"product":{"product_name":"Peanut Butter Crunchy","brands":"Pintola, X","serving_quantity":"32","nutriments":{"energy-kcal_100g":628,"proteins_100g":30,"carbohydrates_100g":"17.5","fat_100g":49,"fiber_100g":6}}}"""
+            val r = Barcode.parse(ok)!!
+            eq(r.name, "Pintola Peanut Butter Crunchy"); near(r.per100.carbs, 17.5); near(r.servingG, 32.0)
+            near(Barcode.parse("""{"product":{"product_name":"X","nutriments":{"energy_100g":1674,"proteins_100g":8}}}""")!!.per100.kcal, 400.1)
+            eq(Barcode.parse("""{"status":0,"status_verbose":"product not found"}"""), null); eq(Barcode.parse("<html>"), null)
+            eq(Barcode.clean(" 8901-030 "), null); eq(Barcode.clean("8901030865278"), "8901030865278")
+            val f = Food.fromLabel("b", "B", r.per100, servingG = 32.0, barcode = "8901030865278", source = "Open Food Facts")
+            val g = Food.fromMap(Json.parseObj(Json.write(f.toMap())))
+            eq(g, f); eq(g.unitChoices(), listOf("serving", "g")); near(Units.grams(g, 2.0, "serving", p0), 64.0)
+        }
+        check("what to eat next: fits the kcal left, vegetarian on Monday and Thursday, stops when protein is done") {
+            val wed = AppData().addMeal(quickMeal(d0, 1700.0, 90.0))
+            val s = Coach.next(wed, db, d0)
+            eq(s.size, 4); yes(s.all { it.n.kcal <= 600 && it.n.protein >= 6 }, "$s"); yes(s.any { it.food.group != "veg" }, "chicken or egg on a Wednesday: ${s.map { it.food.id }}")
+            val thu = d0.plusDays(1)
+            val v = Coach.next(AppData().addMeal(quickMeal(thu, 1700.0, 90.0)), db, thu)
+            yes(v.size == 4 && v.all { it.food.group == "veg" }, "Thursday: ${v.map { it.food.id }}")
+            eq(Coach.next(AppData().addMeal(quickMeal(d0, 1700.0, 172.0)), db, d0), emptyList<Portion>()); eq(Coach.next(AppData().addMeal(quickMeal(d0, 2290.0, 90.0)), db, d0), emptyList<Portion>())
+            println("      suggestions Wed: ${s.map { it.text() }}  Thu: ${v.map { it.text() }}")
+        }
+        check("vitamins: added up from the foods, averaged over logged days, with how much is known") {
+            // milk 1 glass = 250 g x 113 mg per 100 g = 282.5 mg calcium; quick adds have no vitamin data
+            val a = AppData().addMeal(listMeal(d0, "milk", 1.0, "glass")).addMeal(quickMeal(d0.minusDays(1), 152.5, 5.0))
+            val r = Coach.micros(a, db, d0.minusDays(6), d0)!!
+            eq(r.days, 2); near(r.lines.first { it.m.key == "calcium_mg" }.avg, 141.25); near(r.coverage, 0.5, 0.001)
+            eq(Coach.micros(AppData(), db, d0, d0), null)
+            println("      sources: " + Coach.MICROS.joinToString("; ") { m -> m.label + ": " + Coach.sources(m.key, a, db).joinToString { it.first.text() } })
+        }
+        check("streak and usual meals") {
+            var a = AppData()
+            for (i in 1L..3L) a = a.addMeal(quickMeal(d0.minusDays(i), 500.0, 20.0))
+            eq(Coach.streak(a, d0), 3); eq(Coach.streak(a.addMeal(quickMeal(d0, 1.0, 1.0)), d0), 4); eq(Coach.streak(a, d0.plusDays(3)), 0)
+            val poha = listMeal(d0, "poha", 1.0, "katori").copy(slot = "Breakfast")
+            eq(Coach.usual(a.meals + poha, "Breakfast").first().items[0].foodId, "poha"); eq(Coach.usual(a.meals + poha, "Lunch").size, 2)
+        }
+        check("reminders: next times, Sunday weigh-in, silent when already logged") {
+            val s = Settings(remind = true)
+            val now = ist(2026, 12, 23, 16, 0)
+            val n = Reminders.next(s, now)
+            eq(n[Reminders.Kind.LUNCH], ist(2026, 12, 24, 15, 30)); eq(n[Reminders.Kind.DINNER], ist(2026, 12, 23, 23, 15)); eq(n[Reminders.Kind.WEIGH], ist(2026, 12, 27, 9, 0))
+            eq(Reminders.next(Settings(), now).size, 0); eq(Reminders.time("25:00"), null)
+            val a = AppData().addMeal(quickMeal(d0, 900.0, 40.0))
+            eq(Reminders.text(Reminders.Kind.LUNCH, a, d0), null)
+            eq(Reminders.text(Reminders.Kind.DINNER, a, d0)!!.second, "1,400 kcal left, 135 g protein to go.")
+            yes(Reminders.text(Reminders.Kind.WEIGH, a, d0) != null, "never weighed"); eq(Reminders.text(Reminders.Kind.WEIGH, a.setDay(d0.toString(), weightKg = 84.0), d0), null)
+        }
+        check("Claude export has the days table with only the columns that are used") {
+            val a = AppData().addMeal(quickMeal(d0, 900.0, 40.0)).editDay(d0.toString()) { it.copy(waterMl = 2000, weightKg = 84.6) }
+            eq(Export.daysCsv(a, d0, d0), "day,weight_kg,water_ml\n2026-12-23,84.6,2000")
+            yes(Export.claudePrompt(a, d0, d0) { "13:00" }.contains("no non-veg on Monday and Thursday"), "veg days")
         }
         return count to failures.toList()
     }

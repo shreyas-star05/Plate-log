@@ -28,7 +28,7 @@ object Gemini {
         "  If nothing in the list is the same dish, use NONE. Never force a wrong match.",
         "- name: a short name for what you see, in the words an Indian home cook would use.",
         "- qty and unit: count pieces (chapati, bhakri, pav, eggs, idli); use katori (a small steel bowl, about 150 ml) for",
-        "  dal, bhaji, usal, curd and rice; glass for drinks; tsp or tbsp for ghee, oil, sugar, chutney; g otherwise.",
+        "  dal, bhaji, usal, curd and rice; glass for drinks; tsp or tbsp for ghee, oil, sugar, chutney; scoop for protein powder; g otherwise.",
         "- grams: your estimate of the weight of that item as served.",
         "- confidence: 0 to 1, how sure you are of both the food and the amount.",
         "- kcal_100g, protein_100g, carbs_100g, fat_100g, fibre_100g: your best estimate per 100 g of this item as cooked",
@@ -79,6 +79,37 @@ object Gemini {
         ),
         required = listOf("name", "kcal_100g", "protein_100g", "carbs_100g", "fat_100g"),
     )
+
+    fun recipePrompt(text: String): String = listOf(
+        "Work out the nutrition of a home recipe from its ingredients. The cook is in India; use Indian ingredient values.",
+        "Add up kcal, protein, carbs (without fibre), fat and fibre of all ingredients as given (raw weights unless it says cooked),",
+        "estimate the weight of the finished dish after cooking (water added, absorbed or boiled off), and return values PER 100 g of the finished dish.",
+        "name: the dish's name. serving_g: grams of the finished dish in one serving, using the number of servings, katoris or pieces the person gives;",
+        "if none is given, use a normal single portion. If the text is not a recipe, return all zeros and name \"NOT_A_LABEL\".",
+        "RECIPE from the person: ${text.take(1200)}",
+    ).joinToString("\n")
+
+    fun scalePrompt(): String = listOf(
+        "This is a screenshot or photo of a body composition scale's result (a Dr Trust scale app, or the scale's own display).",
+        "Read the numbers of the latest measurement shown. Weights in kg (convert from lb if needed). Leave out any value that is not shown; never guess.",
+        "weight_kg, body_fat_pct, muscle_kg (muscle mass in kg), muscle_pct (muscle or skeletal muscle rate in %), body_water_pct, visceral_fat (level),",
+        "bmr_kcal, bone_kg, protein_pct, body_age (metabolic age), date (the day of the measurement as YYYY-MM-DD, only if the year, month and day are shown).",
+        "If this is not a scale result, return weight_kg 0.",
+    ).joinToString("\n")
+
+    fun scaleSchema(): Map<String, Any?> = obj(
+        props = linkedMapOf<String, Any?>("weight_kg" to num()) + Metrics.BODY.filter { it.key != "waist_cm" }.associate { it.key to num() } + mapOf("date" to str("YYYY-MM-DD")),
+        required = listOf("weight_kg"),
+    )
+
+    /** The reading, or null if there is no believable weight in the answer. Numbers outside a human range are dropped. */
+    fun parseScale(text: String, today: java.time.LocalDate): ScaleReading? {
+        val m = answerJson(text)
+        val w = m.dbl("weight_kg")?.takeIf(Metrics.WEIGHT::ok) ?: return null
+        val body = Metrics.clean(Metrics.fromJson(m), Metrics.BODY).filter { (k, v) -> k != "muscle_kg" || v < w }
+        val date = m.str("date")?.let { runCatching { java.time.LocalDate.parse(it.trim()) }.getOrNull() }?.takeIf { !it.isAfter(today) && it.isAfter(today.minusYears(2)) }
+        return ScaleReading(round1(w), body, date)
+    }
 
     private fun obj(props: Map<String, Any?>, required: List<String>) = mapOf("type" to "OBJECT", "properties" to props, "required" to required)
     private fun str(desc: String?) = if (desc == null) mapOf("type" to "STRING") else mapOf("type" to "STRING", "description" to desc)

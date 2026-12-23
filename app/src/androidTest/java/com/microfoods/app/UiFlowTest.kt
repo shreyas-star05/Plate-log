@@ -1,9 +1,13 @@
 package com.microfoods.app
 
+import android.app.NotificationManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.view.View
+import android.widget.FrameLayout
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
@@ -20,6 +24,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.metadata.Metadata
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -41,6 +50,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 
 /**
  * Walks every flow on an emulator against apps-script/test/server.js on the computer running the emulator
@@ -62,6 +72,7 @@ class UiFlowTest {
     fun pointAtLocalServer() {
         GeminiClient.base = "$HOST/v1beta/models/"
         Backend.allowHttp = true
+        OpenFoodFacts.base = HOST
     }
 
     // ------------------------------------------------------------------ helpers
@@ -158,7 +169,7 @@ class UiFlowTest {
         type("endpoint", "$HOST/exec")
         type("token", "test-token-0123456789abcdef")
         press("check-all")
-        waitText("Connected to 'Micro Foods' (script version 2)")
+        waitText("Connected to 'Micro Foods' (script version 3)")
         tag("checks").performScrollTo()
         shot("03-settings-checked")
 
@@ -185,7 +196,7 @@ class UiFlowTest {
         tag("log-meal").performClick(); settle()
         val photo = fakePhoto()
         rule.runOnUiThread { vm.setPhoto(photo) }
-        type("hint", "ghee roti, 3 chapati, bhendi, varan, thalipeeth", scroll = false)
+        type("hint", "ghee roti, 3 chapati, bhendi, varan, kharvas", scroll = false)
         tag("slot-Lunch").performClick()
         shot("04-capture-with-photo")
         tag("analyse").performScrollTo(); tag("analyse").performClick()
@@ -195,7 +206,7 @@ class UiFlowTest {
         waitText("Read by gemini-3.5-flash")
         shot("05-draft-from-gemini")
         // chapati 3 x 40 g = 120 g -> 242.77 kcal; bhindi 160 ml x 0.7 = 112 g -> 124.10; dal 160 g -> 99.08;
-        // ghee 3 tsp = 13.65 g -> 119.85; thalipeeth (not in the list) AI estimate 90 g x 2.5 -> 225.00; total 810.8
+        // ghee 3 tsp = 13.65 g -> 119.85; kharvas (not in the list) AI estimate 90 g x 2.5 -> 225.00; total 810.8
         tag("meal-total").assert(hasText("811 kcal", substring = true))
         listTo("draft-list", "item-4")
         assertTrue("estimate is marked", seesText("AI estimate"))
@@ -238,12 +249,12 @@ class UiFlowTest {
         assertEquals(6, rows.size)
         assertEquals(6, active(rows).size)
         assertEquals(821.9, kcal(rows), 0.5)
-        assertTrue("estimate row is labelled", rows.any { it.getString("food_id") == "AI_ESTIMATE" && it.getString("item") == "Thalipeeth" })
+        assertTrue("estimate row is labelled", rows.any { it.getString("food_id") == "AI_ESTIMATE" && it.getString("item") == "Kharvas" })
         assertEquals("gemini-3.5-flash", rows.first().getString("model"))
         val meals = geminiCalls().filter { it.getString("kind") == "meal" }
         assertEquals("refused, read with hint, read without hint (test mode)", 3, meals.size)
         assertEquals("gemini-3.8-flash", meals[0].getString("model"))
-        assertTrue("the photo went along", meals[1].getInt("imageBytes") > 10_000 && meals[1].getString("hint").contains("thalipeeth"))
+        assertTrue("the photo went along", meals[1].getInt("imageBytes") > 10_000 && meals[1].getString("hint").contains("kharvas"))
         assertTrue("photo-only reading has no hint", meals[2].isNull("hint") && meals[2].getBoolean("image"))
         assertTrue("day type reached the Days tab", JSONObject(http("/debug/sheet")).getJSONArray("days").toString().contains("Gym"))
     }
@@ -414,6 +425,211 @@ class UiFlowTest {
         assertTrue(saved.contains("my_muscleblaze_raw_whey"))
         assertFalse(saved.contains("test-gemini-key"))
         shot("18-after-restart")
+    }
+
+    @Test
+    fun h_typedMealWaterSupplementsAndSuggestions() {
+        // water and supplements: one tap each
+        tag("water-250").performClick(); tag("water-500").performClick()
+        waitText("0.75 of 3 L")
+        tag("supplements").performClick(); settle()
+        type("supps", "Creatine 5 g, Vitamin D", scroll = false)
+        tag("supps-ok").performClick(); settle()
+        waitTag("take-Creatine 5 g")
+        tag("take-Creatine 5 g").performClick(); settle()
+
+        // plain text is read on the phone: no Gemini call. 2 bhakri = 400.8 kcal, 160 ml pithla = 144.2 -> 545
+        val calls = geminiCalls().size
+        tag("log-meal").performClick(); settle()
+        tag("slot-Breakfast").performClick()
+        type("hint", "2 bhakri, 1 katori pithla")
+        shot("19-capture")
+        tag("analyse").performScrollTo(); tag("analyse").performClick()
+        waitText("Read on the phone")
+        tag("meal-total").assert(hasText("545 kcal", substring = true))
+        shot("20-draft-read-on-phone")
+        assertEquals("no AI call for plain text", calls, geminiCalls().size)
+        dismissMessage()
+        tag("confirm").performClick()
+        waitText("Saved: 545 kcal")
+        dismissMessage()
+        shot("21-diary")
+
+        // what to eat now
+        listTo("diary-list", "next-card"); tag("next-card").performClick(); settle()
+        waitText("Fits the kcal you have left")
+        shot("22-what-to-eat")
+        val first = com.microfoods.core.Coach.next(vm.data.value, vm.db, vm.today()).first()
+        listTo("diary-list", "next-${first.food.id}"); tag("next-${first.food.id}").performClick(); settle()
+        waitTag("item-0")
+        tag("confirm").performClick(); waitText("Saved:")
+        waitSent()
+        val day = JSONObject(http("/debug/sheet")).getJSONArray("days").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.first { it.getString("day") == today.toString() }
+        assertEquals(750, day.getInt("water_ml")); assertEquals("Creatine 5 g", day.getString("supplements"))
+    }
+
+    @Test
+    fun i_barcodeAndRecipe() {
+        tag("log-meal").performClick(); settle()
+        tag("slot-Snacks").performClick()
+        rule.runOnUiThread { vm.barcode("8901234567894") }
+        waitTag("label-form", 30_000)
+        tag("label-name").assert(hasText("Testbrand Masala Oats"))
+        tag("label-serving").assert(hasText("40"))
+        shot("23-barcode-found")
+        listTo("draft-list", "label-form"); tag("label-add").performScrollTo(); tag("label-add").performClick(); settle()
+        // 40 g x 390 kcal per 100 g = 156
+        waitTag("item-0")
+        tag("meal-total").assert(hasText("156 kcal", substring = true))
+        dismissMessage()
+        // the same pack again: straight onto the meal, no lookup
+        rule.runOnUiThread { vm.barcode("8901234567894") }
+        settle()
+        tag("meal-total").assert(hasText("312 kcal", substring = true))
+        // an unknown pack asks for its label once, and remembers the barcode
+        rule.runOnUiThread { vm.barcode("8900000000001") }
+        waitText("not in Open Food Facts", 30_000)
+        val label = fakePhoto(label = true)
+        rule.runOnUiThread { vm.scanLabel(label) }
+        waitText("Check these numbers", 30_000)
+        assertEquals("8900000000001", vm.label?.barcode)
+        rule.runOnUiThread { vm.cancelDraft() }
+        settle()
+
+        tag("tab-foods").performClick(); settle()
+        tag("recipe").performClick(); settle()
+        tag("recipe-text").performTextInput("Dudhi kofta: 1 dudhi, 50 g besan, 2 tbsp oil. Makes 4 katori")
+        hideKeyboard()
+        tag("recipe-ok").performClick()
+        waitTag("label-form", 30_000)
+        listTo("foods-list", "label-form")
+        tag("label-serving").assert(hasText("180"))
+        shot("24-recipe")
+        tag("label-add").performScrollTo(); tag("label-add").performClick()
+        waitText("Added Dudhi kofta")
+    }
+
+    @Test
+    fun j_scaleScreenshotAndBodyTab() {
+        // five weeks of history: 2,100 kcal a day while the weight falls 0.4 kg a week
+        val t = vm.today()
+        Repo.update { d0 ->
+            var d = d0
+            for (i in 1L..34L) if (d.mealsOn(t.minusDays(i).toString()).isEmpty()) d = d.addMeal(
+                com.microfoods.core.Meal.confirm(
+                    listOf(com.microfoods.core.DraftItem(foodId = "chapati", seenAs = "Chapati", qty = 1038.0, unit = "g")), vm.db, d.settings.portions,
+                    System.currentTimeMillis() - i * 86_400_000L, "Lunch", "", null, null, "", false, 0, day = t.minusDays(i)),
+            )
+            for (i in 2L..34L step 4) d = d.editDay(t.minusDays(i).toString()) {
+                it.copy(weightKg = 82.4 + 0.4 * i / 7 + (if (i % 8 == 2L) 0.3 else -0.3), body = mapOf("body_fat_pct" to 23.5 + i * 0.03, "muscle_kg" to 59.6), dayType = "Gym")
+            }
+            d
+        }
+        // shared from the Dr Trust app
+        val pic = fakePhoto(label = true)
+        rule.runOnUiThread { vm.shared = pic }
+        waitTag("shared-scale"); shot("25-shared-picture")
+        tag("shared-scale").performClick()
+        waitTag("scale-save", 30_000)
+        tag("scale-weight").assert(hasText("82.4"))
+        tag("scale-body_fat_pct").assert(hasText("23.6"))
+        shot("26-scale-check")
+        tag("scale-save").performClick()
+        waitText("Saved: 82.4 kg, 23.6% body fat.")
+        dismissMessage()
+        shot("27-body")
+        listTo("body-list", "energy"); shot("28-body-energy")
+        assertTrue("maintenance shown: ", seesText("kcal a day"))
+        listTo("body-list", "gym"); tag("trained-Legs").performScrollTo(); tag("trained-Legs").performClick(); settle()
+        assertEquals("Gym", vm.data.value.dayNote(t.toString())?.dayType)
+        shot("29-body-gym")
+        waitSent(60_000)
+        val day = JSONObject(http("/debug/sheet")).getJSONArray("days").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.first { it.getString("day") == t.toString() }
+        assertEquals(23.6, day.getDouble("body_fat_pct"), 0.001); assertEquals("Legs", day.getString("trained"))
+        // a weight far off the last one is questioned (the family shares the scale)
+        assertTrue(vm.notYou(64.0)!!.contains("Is it yours?")); assertEquals(null, vm.notYou(82.0))
+
+        val me = fakePhoto()
+        rule.runOnUiThread { vm.saveProgressPhoto(me) }
+        waitText("Progress photo saved")
+        assertEquals(1, Photos.progressDir(inst.targetContext).listFiles()!!.size)
+
+        tag("tab-week").performClick(); settle()
+        listTo("week-list", "micros"); shot("30-vitamins")
+    }
+
+    @Test
+    fun k_watchDataThroughHealthConnect() {
+        val ctx = inst.targetContext
+        assertTrue("Health Connect on this emulator", Health.available(ctx))
+        val end = Instant.now().minusSeconds(3600)
+        kotlinx.coroutines.runBlocking {
+            val hc = HealthConnectClient.getOrCreate(ctx)
+            hc.insertRecords(listOf(
+                StepsRecord(startTime = end.minusSeconds(1800), startZoneOffset = null, endTime = end, endZoneOffset = null, count = 4321, metadata = Metadata.manualEntry()),
+                ExerciseSessionRecord(startTime = end.minusSeconds(2700), startZoneOffset = null, endTime = end, endZoneOffset = null,
+                    exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING, metadata = Metadata.manualEntry()),
+                SleepSessionRecord(startTime = end.minusSeconds(12 * 3600), startZoneOffset = null, endTime = end.minusSeconds(5 * 3600), endZoneOffset = null, metadata = Metadata.manualEntry()),
+            ))
+            assertTrue("read permissions", Health.granted(ctx).containsAll(Health.PERMISSIONS))
+        }
+        rule.runOnUiThread { vm.watchGranted(Health.PERMISSIONS) }
+        waitText("Watch data read")
+        val days = vm.data.value.days
+        assertTrue("steps", days.any { it.watch["steps"] == 4321.0 }); assertTrue("sleep", days.any { it.watch["sleep_min"] == 420.0 }); assertTrue("workout", days.any { it.watch["workout_min"] == 45.0 })
+        dismissMessage()
+        tag("tab-body").performClick(); settle()
+        listTo("body-list", "watch"); shot("31-watch")
+    }
+
+    @Test
+    fun l_widgetReminderDarkAndBackup() {
+        val ctx = inst.targetContext
+        // the widget, drawn the way a launcher would
+        rule.runOnUiThread {
+            val host = FrameLayout(ctx)
+            val v = DayWidget.views(ctx).apply(ctx, host)
+            val w = 900; val h = 420
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, w, h)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); v.draw(Canvas(bmp))
+            FileOutputStream(File(File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }, "32-widget.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val before = vm.data.value.dayNote(vm.today().toString())!!.waterMl
+        ctx.sendBroadcast(Intent(ctx, DayWidget::class.java).setAction(DayWidget.ADD_WATER))
+        rule.waitUntil(20_000) { vm.data.value.dayNote(vm.today().toString())!!.waterMl == before + 250 }
+
+        // reminders: silent for a meal that is logged, shown for one that is not
+        assertFalse(Nudge.show(ctx, com.microfoods.core.Reminders.Kind.WEIGH))
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val dinner = vm.data.value.mealsOn(vm.today().toString()).filter { it.slot == "Dinner" || it.slot == "Late" }
+        dinner.forEach { m -> Repo.update { it.deleteMeal(m) } }
+        assertTrue(Nudge.show(ctx, com.microfoods.core.Reminders.Kind.DINNER))
+        rule.waitUntil(10_000) { nm.activeNotifications.any { it.id == 201 } }
+        nm.cancelAll()
+
+        // opened from the widget: straight to logging
+        rule.runOnUiThread { vm.go(Go.LOG) }
+        waitTag("analyse"); rule.runOnUiThread { vm.cancelDraft() }
+
+        // backup and restore, then dark mode
+        val meals = vm.data.value.meals.size
+        val text = vm.backupFile().readText()
+        assertFalse(text.contains("test-token"))
+        rule.runOnUiThread { vm.deleteMeal(vm.data.value.meals.first()); vm.restore(text) }
+        settle()
+        assertEquals(meals, vm.data.value.meals.size); assertTrue(vm.data.value.settings.hasGeminiKey)
+        rule.runOnUiThread { vm.skipSettingsSave = false }
+        dismissMessage()
+        tag("tab-settings").performClick(); settle()
+        tag("remind").performScrollTo(); tag("remind").performClick(); settle()
+        assertTrue(vm.data.value.settings.remind)
+        tag("look-dark").performScrollTo(); shot("33-settings")
+        tag("look-dark").performClick(); settle()
+        tag("tab-diary").performClick(); settle(); shot("34-dark-diary")
+        tag("tab-body").performClick(); settle(); shot("35-dark-body")
+        tag("tab-week").performClick(); settle(); shot("36-dark-week")
+        tag("tab-diary").performClick(); settle(); tag("log-meal").performClick(); settle(); shot("37-dark-capture")
+        rule.runOnUiThread { vm.cancelDraft(); vm.saveSettings(vm.data.value.settings.copy(look = "auto")) }
     }
 
     companion object {

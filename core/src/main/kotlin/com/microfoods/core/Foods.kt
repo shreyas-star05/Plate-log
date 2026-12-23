@@ -34,6 +34,8 @@ data class Food(
     val katoriGPerMl: Double? = null,
     val assumed: List<String> = emptyList(),
     val custom: Boolean = false,
+    /** Set when it came from a scan: the next scan of the same pack finds this food at once. */
+    val barcode: String? = null,
 ) {
     fun nutrientsFor(grams: Double): Nutrients = per100 * (grams / 100.0)
 
@@ -42,7 +44,7 @@ data class Food(
         val out = mutableListOf<String>()
         if ("piece" in units) out += "piece"
         if (katoriGPerMl != null) out += "katori"
-        for (u in listOf("bowl", "plate", "glass", "cup", "scoop", "tbsp", "tsp")) if (u in units && u !in out) out += u
+        for (u in listOf("serving", "bowl", "plate", "glass", "cup", "scoop", "tbsp", "tsp")) if (u in units && u !in out) out += u
         out += "g"
         return out
     }
@@ -51,7 +53,7 @@ data class Food(
         "id" to id, "name" to name, "aliases" to aliases, "group" to group, "source" to source,
         "kcal" to per100.kcal, "protein_g" to per100.protein, "carbs_g" to per100.carbs, "fat_g" to per100.fat,
         "fibre_g" to per100.fibre, "micros" to micros, "units" to units, "katori_g_per_ml" to katoriGPerMl,
-        "assumed" to assumed, "custom" to custom,
+        "assumed" to assumed, "custom" to custom, "barcode" to barcode,
     )
 
     companion object {
@@ -70,17 +72,19 @@ data class Food(
             katoriGPerMl = m.dbl("katori_g_per_ml"),
             assumed = m.strs("assumed"),
             custom = m.bool("custom") ?: false,
+            barcode = m.str("barcode"),
         )
 
         /** A food you add from a nutrition label: values per 100 g, plus how much one piece or scoop weighs. */
         fun fromLabel(
             id: String, name: String, per100: Nutrients, pieceG: Double? = null, scoopG: Double? = null,
-            katoriGPerMl: Double? = null, group: String = "veg",
+            katoriGPerMl: Double? = null, group: String = "veg", source: String = "My label", barcode: String? = null, servingG: Double? = null,
         ): Food {
             val units = linkedMapOf<String, Double>()
             if (pieceG != null && pieceG > 0) units["piece"] = pieceG
             if (scoopG != null && scoopG > 0) units["scoop"] = scoopG
-            return Food(id, name, emptyList(), group, "My label", per100, emptyMap(), units, katoriGPerMl, emptyList(), custom = true)
+            if (servingG != null && servingG > 0) units["serving"] = servingG
+            return Food(id, name, emptyList(), group, source, per100, emptyMap(), units, katoriGPerMl, emptyList(), custom = true, barcode = barcode)
         }
     }
 }
@@ -92,6 +96,8 @@ class FoodDb(val version: String, val katoriDefaultMl: Double, foods: List<Food>
     val foods: List<Food> get() = list
 
     fun byId(id: String?): Food? = if (id == null) null else index[id]
+
+    fun byBarcode(code: String): Food? = list.firstOrNull { it.barcode == code }
 
     fun add(food: Food) {
         list.removeAll { it.id == food.id }

@@ -1,5 +1,10 @@
 package com.microfoods.app.ui
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +16,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,7 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -56,13 +64,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.microfoods.app.AppVm
 import com.microfoods.app.BuildConfig
 import com.microfoods.app.CheckLine
+import com.microfoods.app.Nudge
+import com.microfoods.app.Tab
 import com.microfoods.core.Accuracy
 import com.microfoods.core.AppData
 import com.microfoods.core.Gemini
 import com.microfoods.core.Portions
+import com.microfoods.core.Reminders
+import java.time.DayOfWeek
 
 /** Foods whose one-piece weight you can set from your own kitchen. */
 private val PIECE_FOODS = listOf("chapati" to "Chapati", "thepla" to "Thepla", "pav" to "Pav", "egg_boiled" to "Egg", "omelette" to "Omelette")
@@ -81,12 +94,26 @@ fun SettingsScreen(vm: AppVm, data: AppData) {
     var dayEnd by remember { mutableStateOf(s.portions.dayEndHour.toString()) }
     var kcal by remember { mutableStateOf(qtyText(s.kcalTarget)) }
     var protein by remember { mutableStateOf(qtyText(s.proteinTarget)) }
+    var fat by remember { mutableStateOf(qtyText(s.fatTarget)) }
+    var fibre by remember { mutableStateOf(qtyText(s.fibreTarget)) }
+    var water by remember { mutableStateOf(qtyText(s.waterTargetMl / 1000.0)) }
+    var goal by remember { mutableStateOf(qtyText(s.goalWeight)) }
+    var gym by remember { mutableStateOf(s.gymTarget.toString()) }
+    var lunch by remember { mutableStateOf(s.remindLunch) }
+    var dinner by remember { mutableStateOf(s.remindDinner) }
     val pieces = remember { PIECE_FOODS.associate { (id, _) -> id to mutableStateOf(s.portions.pieceG[id]?.let(::qtyText) ?: "") } }
 
     fun current() = vm.data.value.settings.copy(
         endpoint = endpoint.trim(), token = token.trim(),
         kcalTarget = kcal.toDoubleOrNull()?.takeIf { it in 800.0..6000.0 } ?: s.kcalTarget,
         proteinTarget = protein.toDoubleOrNull()?.takeIf { it in 20.0..400.0 } ?: s.proteinTarget,
+        fatTarget = fat.toDoubleOrNull()?.takeIf { it in 15.0..250.0 } ?: s.fatTarget,
+        fibreTarget = fibre.toDoubleOrNull()?.takeIf { it in 5.0..100.0 } ?: s.fibreTarget,
+        waterTargetMl = water.toDoubleOrNull()?.takeIf { it in 0.5..10.0 }?.let { Math.round(it * 1000).toInt() } ?: s.waterTargetMl,
+        goalWeight = goal.toDoubleOrNull()?.takeIf { it in 40.0..200.0 } ?: s.goalWeight,
+        gymTarget = gym.toIntOrNull()?.takeIf { it in 1..7 } ?: s.gymTarget,
+        remindLunch = lunch.takeIf { Reminders.time(it) != null } ?: s.remindLunch,
+        remindDinner = dinner.takeIf { Reminders.time(it) != null } ?: s.remindDinner,
         portions = Portions(
             katoriMl = katori.toDoubleOrNull()?.takeIf { it in 30.0..1000.0 } ?: s.portions.katoriMl,
             pieceG = pieces.mapNotNull { (id, v) -> v.value.toDoubleOrNull()?.takeIf { it > 0 }?.let { id to it } }.toMap(),
@@ -94,8 +121,26 @@ fun SettingsScreen(vm: AppVm, data: AppData) {
         ),
     )
 
+    val ctx = LocalContext.current
+    val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) vm.message = "Notifications are off for Micro Foods, so reminders cannot show. Allow them in Android's settings."
+    }
+    var restoring by remember { mutableStateOf<String?>(null) }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching { ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() } }
+            .onSuccess { restoring = it }.onFailure { vm.message = "Could not read that file." }
+    }
+    restoring?.let { text ->
+        ConfirmDialog("Replace what is on this phone?", "The backup replaces all ${data.meals.size} meals and ${data.days.size} days now in the app.", "Replace", onDismiss = { restoring = null }) {
+            restoring = null
+            vm.restore(text)
+            vm.tab = Tab.DIARY
+        }
+    }
+
     // whatever you typed is kept when you leave the screen, Save tapped or not
-    DisposableEffect(Unit) { onDispose { vm.saveSettings(current()) } }
+    // (after a restore the old text on this screen must not overwrite the restored settings)
+    DisposableEffect(Unit) { onDispose { if (!vm.skipSettingsSave) vm.saveSettings(current()); vm.skipSettingsSave = false } }
 
     Scaffold(
         containerColor = Paper,
@@ -145,7 +190,7 @@ fun SettingsScreen(vm: AppVm, data: AppData) {
                 modifier = Modifier.fillMaxWidth().testTag("check-all"),
             ) { Text("Save and check connections") }
             if (vm.checks.isNotEmpty()) ChecksCard(vm.checks)
-            if (vm.scriptVersion == 1) UpdateScriptCard()
+            if ((vm.scriptVersion ?: 3) < 3) UpdateScriptCard()
 
             // ------------------------------------------------ kitchen
             Section("Your kitchen")
@@ -168,10 +213,70 @@ fun SettingsScreen(vm: AppVm, data: AppData) {
                 NumberField("kcal a day", kcal, "kcal-target", Modifier.weight(1f)) { kcal = it }
                 NumberField("Protein g a day", protein, "protein-target", Modifier.weight(1f)) { protein = it }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                NumberField("Fat g a day", fat, "fat-target", Modifier.weight(1f)) { fat = it }
+                NumberField("Fibre g a day", fibre, "fibre-target", Modifier.weight(1f)) { fibre = it }
+            }
+            Hint("Carbs get what is left: ${fmt0(current().carbsTarget)} g.")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                NumberField("Water, L", water, "water-target", Modifier.weight(1f)) { water = it }
+                NumberField("Goal weight, kg", goal, "goal-weight", Modifier.weight(1f)) { goal = it }
+                NumberField("Gym days", gym, "gym-target", Modifier.weight(1f)) { gym = it }
+            }
+            Hint("Days with only vegetarian suggestions:")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(DayOfWeek.entries) { d ->
+                    val on = d.value in s.vegDays
+                    FilterChip(
+                        selected = on, onClick = { vm.saveSettings(current().copy(vegDays = if (on) s.vegDays - d.value else s.vegDays + d.value)) },
+                        label = { Text(d.name.take(3).lowercase().replaceFirstChar { it.uppercase() }) }, modifier = Modifier.testTag("veg-${d.value}"),
+                    )
+                }
+            }
             Button(
                 onClick = { focus.clearFocus(); vm.saveSettings(current()); vm.message = "Saved." },
                 modifier = Modifier.fillMaxWidth().testTag("save-settings"), colors = ButtonDefaults.buttonColors(containerColor = Leaf),
             ) { Text("Save") }
+
+            // ------------------------------------------------ reminders, look, backup
+            Section("Reminders")
+            Row(
+                Modifier.fillMaxWidth().toggleable(value = s.remind, role = Role.Switch, onValueChange = { on ->
+                    vm.saveSettings(current().copy(remind = on))
+                    if (on && !Nudge.allowed(ctx) && Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }).testTag("remind"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Remind me to log")
+                    Hint("Only if that meal is not logged yet. On Sundays at 9:00, a weigh-in if you have not weighed in 5 days.")
+                }
+                Switch(checked = s.remind, onCheckedChange = null)
+            }
+            if (s.remind) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TimeField("Lunch, 24 h", lunch, "remind-lunch", Modifier.weight(1f)) { lunch = it }
+                TimeField("Dinner, 24 h", dinner, "remind-dinner", Modifier.weight(1f)) { dinner = it }
+            }
+
+            Section("Look")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("auto" to "Like the phone", "light" to "Light", "dark" to "Dark").forEach { (k, t) ->
+                    FilterChip(selected = s.look == k, onClick = { vm.saveSettings(current().copy(look = k)) }, label = { Text(t) }, modifier = Modifier.testTag("look-$k"))
+                }
+            }
+
+            Section("Backup")
+            Hint("One file with every meal, day and food. Your Gemini key, Sheet token and photos are not in it.")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".photos", vm.backupFile())
+                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Save the backup"))
+                    },
+                    modifier = Modifier.weight(1f).testTag("backup"),
+                ) { Text("Save a backup") }
+                OutlinedButton(onClick = { open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }, modifier = Modifier.weight(1f).testTag("restore")) { Text("Restore") }
+            }
 
             Section("Accuracy test")
             Row(
@@ -194,6 +299,14 @@ fun SettingsScreen(vm: AppVm, data: AppData) {
 }
 
 @Composable
+private fun TimeField(label: String, value: String, tag: String, modifier: Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value, { v -> onChange(v.filter { it.isDigit() || it == ':' }.take(5)) }, label = { Text(label) }, singleLine = true,
+        isError = Reminders.time(value) == null, modifier = modifier.testTag(tag),
+    )
+}
+
+@Composable
 private fun ModelMenu(current: String, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -208,7 +321,7 @@ private fun ModelMenu(current: String, onPick: (String) -> Unit) {
 
 @Composable
 private fun ChecksCard(lines: List<CheckLine>) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth().testTag("checks")) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth().testTag("checks")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             lines.forEach { l ->
                 Row(verticalAlignment = Alignment.Top) {
@@ -230,21 +343,21 @@ private fun ChecksCard(lines: List<CheckLine>) {
 
 @Composable
 private fun UpdateScriptCard() {
-    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4DC)), modifier = Modifier.fillMaxWidth().testTag("update-script")) {
+    Card(colors = CardDefaults.cardColors(containerColor = TintAmber), modifier = Modifier.fillMaxWidth().testTag("update-script")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Update the Sheet script (5 minutes, once)", fontWeight = FontWeight.SemiBold)
             Text("1. Download MicroFoods-sheet-script.zip from the latest build on GitHub and open Code.gs.", style = MaterialTheme.typography.bodyMedium)
             Text("2. In your Sheet: Extensions > Apps Script. Select all in Code.gs, paste the new one, Save.", style = MaterialTheme.typography.bodyMedium)
             Text("3. Deploy > Manage deployments > pencil icon > Version: New version > Deploy. Same link, nothing to change here.", style = MaterialTheme.typography.bodyMedium)
-            Text("4. If Google asks for permission, tick every box. The new script asks for less: no Drive, no outside requests.", style = MaterialTheme.typography.bodyMedium)
-            Hint("Until then meals still reach the Sheet; only edits and deletes wait.")
+            Text("4. If Google asks for permission, tick every box.", style = MaterialTheme.typography.bodyMedium)
+            Hint("Until then meals and weight still reach the Sheet; water, body and watch numbers (and, on the first version, edits) wait.")
         }
     }
 }
 
 @Composable
 private fun AccuracyCard(r: Accuracy.Report) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth().testTag("accuracy")) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth().testTag("accuracy")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("${r.testMeals} of ${Accuracy.TARGET_MEALS} weighed meals", fontWeight = FontWeight.SemiBold)
             if (r.testMeals == 0) {

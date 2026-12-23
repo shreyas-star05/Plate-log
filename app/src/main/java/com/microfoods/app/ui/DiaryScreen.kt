@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,13 +21,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -38,6 +45,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SelectableDates
@@ -51,10 +59,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,9 +71,12 @@ import com.microfoods.app.AppVm
 import com.microfoods.app.Backend
 import com.microfoods.app.Tab
 import com.microfoods.core.AppData
+import com.microfoods.core.Coach
 import com.microfoods.core.Days
 import com.microfoods.core.DraftItem
 import com.microfoods.core.Meal
+import com.microfoods.core.Nutrients
+import com.microfoods.core.Settings
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -112,7 +123,7 @@ fun DiaryScreen(vm: AppVm, data: AppData) {
             ExtendedFloatingActionButton(
                 onClick = vm::startMeal, modifier = Modifier.testTag("log-meal"),
                 icon = { Icon(Icons.Filled.CameraAlt, null) }, text = { Text(if (day == today) "Log a meal" else "Log for ${day.format(DateTimeFormatter.ofPattern("d MMM"))}") },
-                containerColor = Leaf, contentColor = Color.White,
+                containerColor = Leaf, contentColor = OnLeaf,
             )
         },
         bottomBar = { BottomTabs(vm) },
@@ -124,7 +135,8 @@ fun DiaryScreen(vm: AppVm, data: AppData) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!s.hasGeminiKey) item { SetupCard(vm) }
-            item { TotalsCard(total.kcal, total.protein, total.carbs, total.fat, total.fibre, s.kcalTarget, s.proteinTarget, day == today) }
+            item { TotalsCard(total, s, if (day == today) Coach.streak(data, today) else 0) }
+            item { WaterCard(vm, data) }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     item {
@@ -160,10 +172,12 @@ fun DiaryScreen(vm: AppVm, data: AppData) {
                     TextButton(onClick = { vm.syncNow() }, modifier = Modifier.testTag("sync-now")) { Text(if (vm.syncing) "Sending..." else "Send now") }
                 }
             }
+            if (day == today && meals.isNotEmpty()) item { NextCard(vm, data) }
             if (meals.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(if (day == today) "Nothing logged yet today." else "Nothing logged on this day.", color = Quiet)
-                    Hint("Tap Log a meal: take a photo, type what you ate, pick a favourite, or quick-add kcal.")
+                    Hint("Tap Log a meal: photo, voice, barcode, typing, or a usual meal in one tap.")
+                    if (data.mealsOn(day.minusDays(1).toString()).isNotEmpty()) TextButton(onClick = { vm.copyDay(day.minusDays(1)) }, modifier = Modifier.testTag("copy-day")) { Text("Same as the day before") }
                 }
             }
             items(meals, key = { it.mealId }) { m -> MealCard(vm, m) }
@@ -204,7 +218,7 @@ fun DiaryScreen(vm: AppVm, data: AppData) {
 
 @Composable
 private fun SetupCard(vm: AppVm) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4DC)), modifier = Modifier.fillMaxWidth().testTag("setup-card")) {
+    Card(colors = CardDefaults.cardColors(containerColor = TintAmber), modifier = Modifier.fillMaxWidth().testTag("setup-card")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Key, null, tint = Amber)
@@ -218,24 +232,90 @@ private fun SetupCard(vm: AppVm) {
 }
 
 @Composable
-fun TotalsCard(kcal: Double, protein: Double, carbs: Double, fat: Double, fibre: Double, kcalTarget: Double, proteinTarget: Double, showLeft: Boolean) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.testTag("totals")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TargetBar("kcal", kcal, kcalTarget, "")
-            TargetBar("protein", protein, proteinTarget, "g")
-            Row {
-                Text("Carbs ${fmt0(carbs)} g   Fat ${fmt0(fat)} g   Fibre ${fmt0(fibre)} g", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Quiet)
+fun TotalsCard(n: Nutrients, s: Settings, streak: Int) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.testTag("totals")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                KcalRing(n.kcal, s.kcalTarget)
+                Spacer(Modifier.width(18.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MacroBar("Protein", n.protein, s.proteinTarget)
+                    MacroBar("Carbs", n.carbs, s.carbsTarget, limit = true)
+                    MacroBar("Fat", n.fat, s.fatTarget, limit = true)
+                    MacroBar("Fibre", n.fibre, s.fibreTarget)
+                }
             }
-            if (showLeft) {
-                val k = kcalTarget - kcal
-                val p = proteinTarget - protein
-                Text(
-                    buildString {
-                        append(if (k >= 0) "Left today: ${fmt0(k)} kcal" else "Over by ${fmt0(-k)} kcal")
-                        append(if (p > 0) ", ${fmt0(p)} g protein to go" else ", protein target reached")
-                    },
-                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (k < 0) Chilli else Leaf,
-                )
+            Row {
+                Hint("${fmt0(n.kcal)} of ${fmt0(s.kcalTarget)} kcal eaten")
+                Spacer(Modifier.weight(1f))
+                if (streak >= 2) Hint("$streak days in a row", Leaf)
+            }
+        }
+    }
+}
+
+/** Water in taps, and the day's supplements to tick. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WaterCard(vm: AppVm, data: AppData) {
+    val s = data.settings
+    val note = data.dayNote(vm.day.toString())
+    val ml = note?.waterMl ?: 0
+    var editing by remember { mutableStateOf(false) }
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg)) {
+        Column(Modifier.padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.WaterDrop, null, tint = Blue, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("${litres(ml)} of ${litres(s.waterTargetMl)} L", Modifier.weight(1f).testTag("water"), fontWeight = FontWeight.Medium)
+                TextButton(onClick = { vm.addWater(-250) }, enabled = ml > 0, modifier = Modifier.testTag("water-minus")) { Text("−") }
+                TextButton(onClick = { vm.addWater(250) }, modifier = Modifier.testTag("water-250")) { Text("+250") }
+                TextButton(onClick = { vm.addWater(500) }, modifier = Modifier.testTag("water-500")) { Text("+500") }
+            }
+            LinearProgressIndicator(
+                progress = { (ml / maxOf(1f, s.waterTargetMl.toFloat())).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(end = 6.dp).height(6.dp),
+                color = Blue, trackColor = Track, drawStopIndicator = {},
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                s.supplements.forEach { x ->
+                    FilterChip(
+                        selected = x in (note?.taken ?: emptyList()), onClick = { vm.toggleTaken(x) }, label = { Text(x) }, modifier = Modifier.testTag("take-$x"),
+                        leadingIcon = if (x in (note?.taken ?: emptyList())) ({ Icon(Icons.Filled.Check, "taken", Modifier.size(18.dp)) }) else null,
+                    )
+                }
+                TextButton(onClick = { editing = true }, modifier = Modifier.testTag("supplements")) { Text(if (s.supplements.isEmpty()) "+ Supplements to tick daily" else "Edit") }
+            }
+        }
+    }
+    if (editing) TextDialog("Tick off each day", "Creatine 5 g, Vitamin D", s.supplements.joinToString(", "), number = false, tag = "supps", max = 200, onDismiss = { editing = false }) { v ->
+        editing = false
+        vm.saveSupplements(v)
+    }
+}
+
+private fun litres(ml: Int): String = "%.2f".format(ml / 1000.0).trimEnd('0').trimEnd('.')
+
+/** What to eat with what is left of the day. */
+@Composable
+private fun NextCard(vm: AppVm, data: AppData) {
+    val today = vm.today()
+    val next = remember(data) { Coach.next(data, vm.db, today) }
+    if (next.isEmpty()) return
+    var open by rememberSaveable { mutableStateOf(false) }
+    Card(colors = CardDefaults.cardColors(containerColor = TintLeaf), modifier = Modifier.fillMaxWidth().clickable { open = !open }.testTag("next-card")) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("What can I eat now?", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) "Close" else "Open", tint = Quiet)
+            }
+            if (open) {
+                Hint("Fits the kcal you have left, protein first." + if (Coach.isVegDay(data, today)) " Vegetarian only today." else "")
+                next.forEach { p ->
+                    Row(Modifier.fillMaxWidth().clickable { vm.startWith(p) }.padding(vertical = 9.dp).testTag("next-${p.food.id}"), verticalAlignment = Alignment.CenterVertically) {
+                        Text(p.text(), Modifier.weight(1f))
+                        Text("${fmt0(p.n.protein)} g P · ${fmt0(p.n.kcal)} kcal", color = Quiet, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
         }
     }
@@ -247,7 +327,7 @@ private fun MealCard(vm: AppVm, m: Meal) {
     var favOpen by remember { mutableStateOf(false) }
     var delOpen by remember { mutableStateOf(false) }
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = CardBg),
         modifier = Modifier.fillMaxWidth().clickable { vm.editMeal(m) }.testTag("meal-${m.slot}"),
     ) {
         Column(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 12.dp)) {

@@ -4,6 +4,20 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@color/bg</item>
     </style>
+    <style name="WidgetButton">
+        <item name="android:layout_height">36dp</item>
+        <item name="android:background">@drawable/widget_btn</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/w_ink</item>
+        <item name="android:textSize">13sp</item>
+    </style>
     <color name="bg">#FFF7F2EA</color>
     <color name="leaf">#FF2E6B4F</color>
+    <color name="w_bg">#FFFFFFFF</color>
+    <color name="w_ink">#FF1F2420</color>
+    <color name="w_quiet">#FF5B655F</color>
+    <color name="w_track">#FFE4DCCF</color>
+    <color name="w_fill">#FF2E6B4F</color>
+    <color name="w_btn">#FFE3EEE7</color>
 </resources>

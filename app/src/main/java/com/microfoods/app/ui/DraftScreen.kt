@@ -59,7 +59,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -115,7 +114,7 @@ fun DraftScreen(vm: AppVm, data: AppData) {
         },
         snackbarHost = { SnackbarHost(host, Modifier.imePadding()) },
         bottomBar = {
-            Surface(shadowElevation = 8.dp, color = Color.White) {
+            Surface(shadowElevation = 8.dp, color = CardBg) {
                 Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${fmt0(total.kcal)} kcal  ·  ${fmt1(total.protein)} g protein", fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("meal-total"))
@@ -148,6 +147,7 @@ fun DraftScreen(vm: AppVm, data: AppData) {
                     Column(Modifier.weight(1f)) {
                         if (d.hint.isNotBlank()) Text("“${d.hint}”", style = MaterialTheme.typography.bodyMedium)
                         if (d.model.isNotBlank() && d.model != "demo") Hint("Read by ${d.model}. Values come from the food list.", Quiet)
+                        if (d.model.isBlank() && d.parsed.isNotEmpty()) Hint("Read on the phone, no AI needed.", Quiet)
                         if (d.model == "demo") Hint("Demo answer (Gemini key 'demo').", Quiet)
                     }
                 }
@@ -166,7 +166,7 @@ fun DraftScreen(vm: AppVm, data: AppData) {
             }
             d.error?.let { e ->
                 item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFBE9E5)), modifier = Modifier.testTag("draft-error")) {
+                    Card(colors = CardDefaults.cardColors(containerColor = TintRed), modifier = Modifier.testTag("draft-error")) {
                         Column(Modifier.padding(14.dp)) {
                             Text(e, color = Chilli)
                             Row {
@@ -178,6 +178,8 @@ fun DraftScreen(vm: AppVm, data: AppData) {
                     }
                 }
             }
+            if (vm.labelBusy) item { BusyRow("Looking it up...") }
+            vm.label?.let { form -> item(key = "label-form") { LabelFormCard(vm, form) } }
             itemsIndexed(d.items, key = { _, it -> it.key }) { i, item ->
                 ItemCard(i, item, db, p, vm, test, onPick = { pickerFor = item.key })
             }
@@ -216,7 +218,7 @@ private fun ItemCard(i: Int, item: DraftItem, db: FoodDb, p: Portions, vm: AppVm
     val grams = item.grams(db, p)
     val n = item.nutrients(db, p)
     var editQuick by remember { mutableStateOf(false) }
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth().testTag("item-$i")) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth().testTag("item-$i")) {
         Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).clickable { if (kind == DraftItem.KIND_QUICK) editQuick = true else onPick() }.testTag("item-name-$i")) {

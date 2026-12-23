@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google's phone backup keeps the diary. Photos stay out: they would fill its 25 MB limit, and progress photos are private. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="photos/" />
+        <exclude domain="file" path="progress/" />
+    </cloud-backup>
+</data-extraction-rules>

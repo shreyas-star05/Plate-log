@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:padding="14dp" android:background="@drawable/widget_bg">
+
+    <TextView android:id="@+id/w_kcal" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@color/w_ink" android:textSize="20sp" android:textStyle="bold" android:maxLines="1" android:text="Micro Foods" />
+    <ProgressBar android:id="@+id/w_kcal_bar" style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="4dp"
+        android:progressDrawable="@drawable/widget_bar" android:max="100" />
+    <TextView android:id="@+id/w_protein" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:textColor="@color/w_quiet" android:textSize="14sp" android:maxLines="1" />
+    <ProgressBar android:id="@+id/w_protein_bar" style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="4dp"
+        android:progressDrawable="@drawable/widget_bar" android:max="100" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
+        <TextView android:id="@+id/w_log" style="@style/WidgetButton" android:layout_width="0dp" android:layout_weight="1" android:text="Log" />
+        <TextView android:id="@+id/w_speak" style="@style/WidgetButton" android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="8dp" android:text="Speak" />
+        <TextView android:id="@+id/w_water" style="@style/WidgetButton" android:layout_width="0dp" android:layout_weight="1.8" android:layout_marginStart="8dp" android:text="Water +" />
+    </LinearLayout>
+</LinearLayout>
